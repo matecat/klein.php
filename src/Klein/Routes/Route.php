@@ -425,12 +425,10 @@ class Route
             // Compile the namespace itself (it may hold params, e.g. "/org/[i:id]"), then
             // accept the namespace root or anything below it: "/ns", "/ns/", "/ns/a/b".
             // No end anchor after "/", but "/nsfoo" is still rejected.
-            $namespaceRegex = RouteRegexCompiler::compileRouteRegexp(
-                $this->namespace,
-                str_contains($this->namespace, '[') || str_contains($this->namespace, '?')
-            );
-            // Strip the "`^" prefix and "$`" suffix added by compileRouteRegexp().
-            $regex = '`^' . substr($namespaceRegex, 2, -2) . '(?:/|$)`';
+            // For this route isDynamic reflects the namespace alone (the path is "*").
+            $namespaceRegex = RouteRegexCompiler::compileRouteRegexp($this->namespace, $this->isDynamic);
+            // Replace the "$`" end anchor added by compileRouteRegexp() with the root-or-below suffix.
+            $regex = substr($namespaceRegex, 0, -2) . '(?:/|$)`';
 
             try {
                 RouteRegexCompiler::validateRegularExpression($regex);

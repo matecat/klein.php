@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Matecat\Tests\Klein;
 
 use InvalidArgumentException;
+use Klein\Exceptions\RoutePathCompilationException;
 use Klein\Request;
 use Klein\Response;
 use Klein\ServiceProvider;
@@ -160,6 +161,7 @@ class SecurityAuditRegressionTest extends AbstractKleinTestCase
             'trailing dot' => ['a.'],
             'whitespace' => ['a b'],
             'newline' => ["cb\nalert(1)"],
+            'trailing newline' => ["cb\n"],
         ];
     }
 
@@ -331,6 +333,54 @@ class SecurityAuditRegressionTest extends AbstractKleinTestCase
         $this->assertSame('404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/org/abc/projects')));
     }
 
+    /**
+     * @throws Throwable
+     */
+    public function testNamespacedCatchAllWithInvalidNamespaceRegexFailsToCompile(): void
+    {
+        $this->klein_app->with(
+            '/users/[i:id]/friends/[i:id]',
+            function (): void {
+                $this->klein_app->respond(
+                    callback: function (): void {
+                        echo 'never';
+                    }
+                );
+            }
+        );
+
+        $this->expectException(RoutePathCompilationException::class);
+
+        $this->klein_app->dispatch(MockRequestFactory::create('/users/1/friends/2'));
+    }
+
+    /**
+     * Namespaced custom regex routes stay anchored at the namespace (unchanged behavior,
+     * the H4 compiler change shares this code path).
+     *
+     * @throws Throwable
+     */
+    public function testNamespacedCustomRegexIsAnchoredAtNamespace(): void
+    {
+        $this->klein_app->with(
+            '/ns',
+            function (): void {
+                $this->klein_app->respond(
+                    path: '@/re',
+                    callback: function (): void {
+                        echo 're';
+                    }
+                );
+            }
+        );
+        $this->registerHttpErrorEcho();
+
+        $this->assertSame('re', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/re')));
+        $this->assertSame('re', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/a/re')));
+        $this->assertSame('404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/x/ns/re')));
+        $this->assertSame('404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/x/re')));
+    }
+
     // ---------------------------------------------------------------
     // M6: userAgent() reads the normalized header
     // ---------------------------------------------------------------
@@ -340,6 +390,22 @@ class SecurityAuditRegressionTest extends AbstractKleinTestCase
         $request = new Request([], [], [], ['HTTP_USER_AGENT' => 'Mozilla/5.0 test']);
 
         $this->assertSame('Mozilla/5.0 test', $request->userAgent());
+    }
+
+    public function testUserAgentPrefersNormalizedHeaderOverLegacyKey(): void
+    {
+        $request = new Request([], [], [], ['HTTP_USER_AGENT' => 'from-server']);
+        $request->headers()->set('USER_AGENT', 'legacy-key');
+
+        $this->assertSame('from-server', $request->userAgent());
+    }
+
+    public function testUserAgentLegacyKeyStillWorks(): void
+    {
+        $request = new Request();
+        $request->headers()->set('USER_AGENT', 'legacy-key');
+
+        $this->assertSame('legacy-key', $request->userAgent());
     }
 
     public function testUserAgentMissingReturnsEmptyString(): void
