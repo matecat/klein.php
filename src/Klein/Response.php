@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Klein;
 
+use InvalidArgumentException;
 use Klein\Exceptions\LockedResponseException;
 use Klein\Exceptions\ResponseAlreadySentException;
 use RuntimeException;
@@ -157,9 +158,20 @@ class Response extends AbstractResponse
      * @return static
      * @throws ResponseAlreadySentException If the response has already been sent
      * @throws LockedResponseException If the response is locked
+     * @throws InvalidArgumentException If the JSON-P prefix is not a JavaScript identifier path
      */
     public function json(mixed $object, ?string $jsonp_prefix = null): static
     {
+        // The JSON-P prefix is emitted as raw JavaScript and is often taken from the request
+        // (e.g. "?callback=..."). Accept only identifier paths such as "cb" or "app.on_data",
+        // so it can never inject code or break out of a <script> block.
+        if (
+            null !== $jsonp_prefix &&
+            !preg_match('/^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/D', $jsonp_prefix)
+        ) {
+            throw new InvalidArgumentException('Invalid JSON-P prefix: it must be a JavaScript identifier path');
+        }
+
         $this->body('');
         $this->noCache();
 

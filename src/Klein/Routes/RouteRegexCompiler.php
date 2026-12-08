@@ -213,13 +213,12 @@ class RouteRegexCompiler
             $path = ($path[0] == '^') ? substr($path, 1) : '.*' . $path;
 
             // Prepend namespace and anchor at the start.
-            // For negation, wrap the pattern in a negative lookahead.
-            // Examples:
-            //  - Positive: "^api/.*users"
-            //  - Negated:  "^api/(?!.*admin)"
-            $path = $isNegated
-                ? '^' . $namespace . '(?!' . $path . ')'
-                : '^' . $namespace . $path;
+            // The pattern is always positive, also for "!@": the dispatcher applies the
+            // negation once (matched XOR negated). Encoding it here as well, e.g. as a
+            // negative lookahead, would negate twice and make the route fire on exactly
+            // the URIs it is meant to exclude.
+            // Example: "^api/.*users" (fires on matches for "@", on non-matches for "!@")
+            $path = '^' . $namespace . $path;
         } elseif ($namespace != '' && $path == Route::NULL_PATH_VALUE) {
             // Special case: "*" means match only the namespace root (exact or with trailing slash).
             // Example: namespace "api" => "^api(/|$)"

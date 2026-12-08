@@ -73,8 +73,9 @@ class RadixRouteIndex implements IndexInterface
         $splitResult = preg_split('`[\[(.?+*{]`', $path, 2);
         $literalPrefixParts = ($splitResult !== false && isset($splitResult[0])) ? $splitResult[0] : '';
 
-        // If no usable literal prefix, or the route is a custom regex, index it as a catch-all.
-        if ($literalPrefixParts == '' || $route->isCustomRegex) {
+        // If no usable literal prefix, or the route is a custom regex or a namespaced "*"
+        // (it must be visible for the namespace root and every path below it), index it as a catch-all.
+        if ($literalPrefixParts == '' || $route->isCustomRegex || $route->isNamespaceCatchAll) {
             $this->catchAllRoute[$route->hash] = $route;
             return;
         }

@@ -407,7 +407,9 @@ class Request
      */
     public function userAgent(): string
     {
-        return $this->headers->get('USER_AGENT');
+        // HeaderDataCollection normalizes server keys (HTTP_USER_AGENT => "User-Agent").
+        // "USER_AGENT" is kept as a fallback for callers that set the header by that key.
+        return (string)($this->headers->get('User-Agent') ?? $this->headers->get('USER_AGENT') ?? '');
     }
 
     /**

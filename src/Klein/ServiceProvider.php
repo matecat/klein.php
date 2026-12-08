@@ -246,6 +246,12 @@ class ServiceProvider
                     return $text;
                 }
 
+                // Reject C0 control characters and DEL anywhere in the URL. Browsers strip them
+                // (e.g. "\x01javascript:"), which would let a dangerous scheme slip past the check above.
+                if (preg_match('/[\x00-\x1F\x7F]/', $decodedUrl)) {
+                    return $text;
+                }
+
                 return '<a href="' .
                     htmlspecialchars($decodedUrl, ENT_QUOTES, 'UTF-8') .
                     '" rel="noopener noreferrer">' .
