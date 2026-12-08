@@ -37,7 +37,8 @@
     "phpunit/phpunit": "^12",
     "phpunit/php-code-coverage": "^12",
     "squizlabs/php_codesniffer": "^4",
-    "phpstan/phpstan": "@stable"
+    "phpstan/phpstan": "@stable",
+    "infection/infection": "^0.35.15"
   },
   "autoload": {
     "psr-4": {
@@ -48,6 +49,11 @@
     "psr-4": {
       "Matecat\\Tests\\Klein\\": "tests/Matecat/Tests/Klein",
       "Benchmarks\\": "Benchmarks/"
+    }
+  },
+  "config": {
+    "allow-plugins": {
+      "infection/extension-installer": true
     }
   }
 }
