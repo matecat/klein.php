@@ -350,6 +350,24 @@ class SecurityAuditBreakingFixesTest extends AbstractKleinTestCase
         error_reporting($old);
     }
 
+    #[RunInSeparateProcess]
+    public function testStartSessionStartsASessionClosedForWriting(): void
+    {
+        $old = error_reporting(E_ALL ^ E_WARNING);
+        session_start();
+        $id = session_id();
+        session_write_close();
+        // The ID survives the close, but the session is no longer active.
+        $this->assertSame($id, session_id());
+        $this->assertSame(PHP_SESSION_NONE, session_status());
+
+        $this->assertSame($id, (new ServiceProvider())->startSession());
+        $this->assertSame(PHP_SESSION_ACTIVE, session_status());
+
+        session_destroy();
+        error_reporting($old);
+    }
+
     // ---------------------------------------------------------------
     // L21: two routes with the same name
     // ---------------------------------------------------------------

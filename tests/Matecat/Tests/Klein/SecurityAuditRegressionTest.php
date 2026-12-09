@@ -327,6 +327,62 @@ class SecurityAuditRegressionTest extends AbstractKleinTestCase
     /**
      * @throws Throwable
      */
+    public function testNamespacedCatchAllWithTrailingSlashNamespace(): void
+    {
+        $this->klein_app->with(
+            '/admin/',
+            function (): void {
+                $this->klein_app->respond(
+                    callback: function (): void {
+                        echo 'gate-';
+                    }
+                );
+                $this->klein_app->respond(
+                    path: 'users',
+                    callback: function (): void {
+                        echo 'users';
+                    }
+                );
+            }
+        );
+        $this->registerHttpErrorEcho();
+
+        $this->assertSame('gate-users', $this->dispatchAndReturnOutput(MockRequestFactory::create('/admin/users')));
+        $this->assertSame('gate-404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/admin')));
+        $this->assertSame('gate-404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/admin/')));
+        $this->assertSame('404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/administrator')));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testNamespacedCatchAllUnderRootNamespaceMatchesEveryPath(): void
+    {
+        $this->klein_app->with(
+            '/',
+            function (): void {
+                $this->klein_app->respond(
+                    callback: function (): void {
+                        echo 'gate-';
+                    }
+                );
+                $this->klein_app->respond(
+                    path: 'users',
+                    callback: function (): void {
+                        echo 'users';
+                    }
+                );
+            }
+        );
+        $this->registerHttpErrorEcho();
+
+        $this->assertSame('gate-users', $this->dispatchAndReturnOutput(MockRequestFactory::create('/users')));
+        $this->assertSame('gate-404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/other/path')));
+    }
+
+    /**
+     * @throws Throwable
+     */
     public function testNamespacedCatchAllWithInvalidNamespaceRegexFailsToCompile(): void
     {
         $this->klein_app->with(

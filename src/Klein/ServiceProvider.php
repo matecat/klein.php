@@ -131,12 +131,14 @@ class ServiceProvider
      */
     public function startSession(): false|string
     {
-        if (session_id() === '') {
-            // Attempt to start a session
+        // A session closed with session_write_close() keeps its ID but is not active,
+        // so check the status, not the ID, before starting it.
+        if (session_status() !== PHP_SESSION_ACTIVE) {
             session_start();
         }
 
-        $this->session_id = session_id();
+        // Give an ID only for an active session: a session that could not be started gives "".
+        $this->session_id = session_status() === PHP_SESSION_ACTIVE ? session_id() : '';
 
         return $this->session_id;
     }
