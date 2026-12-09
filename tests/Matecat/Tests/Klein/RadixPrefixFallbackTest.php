@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace Matecat\Tests\Klein;
 
 use InvalidArgumentException;
+use Klein\Exceptions\RoutePathCompilationException;
+use Klein\Klein;
 use Klein\Request;
 use Klein\Routes\Route;
+use Klein\Routes\RouteFactory;
+use RuntimeException;
 use Klein\Tree\RadixRouteIndex;
 use Matecat\Tests\Klein\Mocks\MockRequestFactory;
 use Throwable;
@@ -139,6 +143,52 @@ class RadixPrefixFallbackTest extends AbstractKleinTestCase
             'uid:abc-def',
             $this->dispatchAndReturnOutput(MockRequestFactory::create('/user/abc-def'))
         );
+    }
+
+    /**
+     * Number of getCompiledRegex() calls made by the routes of the counting factory below.
+     */
+    public static int $regexLookups = 0;
+
+    /**
+     * A route is indexed under its prefix and under every ancestor prefix, so it shows up again
+     * in each shorter bucket. A route that failed the path match is not tested a second time.
+     *
+     * @throws Throwable
+     */
+    public function testRouteThatFailedThePathMatchIsTestedOnce(): void
+    {
+        $factory = new class extends RouteFactory {
+            public function build(
+                callable $callback,
+                ?string $path = '*',
+                string|array|null $method = null,
+                bool $count_match = true,
+                ?string $name = null
+            ): Route {
+                return new class ($callback, $path, $method, $this->namespace, null, $name) extends Route {
+                    /**
+                     * @throws RoutePathCompilationException
+                     * @throws RuntimeException
+                     */
+                    public function getCompiledRegex(): string
+                    {
+                        RadixPrefixFallbackTest::$regexLookups++;
+                        return parent::getCompiledRegex();
+                    }
+                };
+            }
+        };
+        $this->klein_app = new Klein(routeFactory: $factory);
+        $this->klein_app->respond('GET', '/a/b/c/[i:id]', function (): void {
+            echo 'never';
+        });
+        $this->registerHttpErrorEcho();
+
+        self::$regexLookups = 0;
+        // The URI walks the buckets "/a/b/c/", "/a/b/", "/a/" and "/": the route is in all of them.
+        $this->assertSame('404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/a/b/c/not-an-int')));
+        $this->assertSame(1, self::$regexLookups);
     }
 
     /**

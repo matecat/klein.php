@@ -818,12 +818,17 @@ class Klein
         // checked only after that choice: a path match with another method still stops the
         // walk and leads to a 405, instead of falling through to a route with a shorter prefix.
         // A bucket whose routes all fail the path match no longer hides the shorter buckets.
+        // A shorter bucket also holds the routes of the longer ones (they are indexed under every
+        // ancestor prefix), and those already failed the path match: test each route only once.
         $routesByTree = [];
+        $testedRoutes = [];
         foreach ($this->radixRouteIndex->findPossibleRoutesByPrefix($uri) as $candidates) {
+            $candidates = array_diff_key($candidates, $testedRoutes);
             $routesByTree = array_filter($candidates, $treeFilter);
             if ($routesByTree !== []) {
                 break;
             }
+            $testedRoutes += $candidates;
         }
 
         // Fetch catch-all routes (those without a literal prefix) as fallbacks.
