@@ -106,7 +106,7 @@ $klein->respond(path: '/report.[xml|csv|json:format]?', callback: function ($req
     $response->$send($report);
 });
 
-$klein->respond('/report/latest', function ($request, $response, $service) {
+$klein->respond(path: '/report/latest', callback: function ($request, $response, $service) {
     $response->file('/tmp/cached_report.zip');
 });
 ```
@@ -190,7 +190,7 @@ first use.
 
 ``` php
 <?php
-$klein->respond(function ($request, $response, $service, $app) {
+$klein->respond(callback: function ($request, $response, $service, $app) {
     $app->register('lazyDb', function() {
         $db = new stdClass();
         $db->name = 'foo';

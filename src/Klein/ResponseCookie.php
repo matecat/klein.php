@@ -81,6 +81,15 @@ class ResponseCookie
      */
     protected bool $http_only;
 
+    /**
+     * The SameSite attribute of the cookie ("Lax", "Strict" or "None")
+     *
+     * An empty string sends no SameSite attribute, so the browser applies its own default.
+     *
+     * @type string
+     */
+    protected string $same_site;
+
 
     /**
      * Methods
@@ -96,6 +105,7 @@ class ResponseCookie
      * @param string|null $domain The domain of which to restrict the cookie
      * @param boolean $secure Flag of whether the cookie should only be sent over a HTTPS connection
      * @param boolean $http_only Flag of whether the cookie should only be accessible over the HTTP protocol
+     * @param string $same_site The SameSite attribute ("Lax", "Strict", "None"), or "" to send none
      */
     public function __construct(
         string $name,
@@ -104,7 +114,8 @@ class ResponseCookie
         ?string $path = null,
         ?string $domain = null,
         ?bool $secure = false,
-        bool $http_only = false
+        bool $http_only = false,
+        string $same_site = 'Lax'
     ) {
         // Initialize our properties
         $this->setName($name);
@@ -114,6 +125,7 @@ class ResponseCookie
         $this->setDomain($domain ?? '');
         $this->setSecure($secure ?? false);
         $this->setHttpOnly($http_only);
+        $this->setSameSite($same_site);
     }
 
     /**
@@ -283,6 +295,32 @@ class ResponseCookie
     public function setHttpOnly(bool $http_only): static
     {
         $this->http_only = $http_only;
+
+        return $this;
+    }
+
+    /**
+     * Gets the cookie's SameSite attribute
+     *
+     * @return string
+     */
+    public function getSameSite(): string
+    {
+        return $this->same_site;
+    }
+
+    /**
+     * Sets the cookie's SameSite attribute
+     *
+     * Browsers reject a "None" cookie that is not also secure.
+     *
+     * @param string $same_site "Lax", "Strict", "None", or "" to send no attribute
+     *
+     * @return static
+     */
+    public function setSameSite(string $same_site): static
+    {
+        $this->same_site = $same_site;
 
         return $this;
     }

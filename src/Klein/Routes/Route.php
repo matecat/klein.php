@@ -141,6 +141,14 @@ class Route
     public readonly bool $isDynamic;
 
     /**
+     * True for a "*" route registered inside a namespace (Klein::with()): it matches
+     * the namespace root and every path below it.
+     *
+     * @var bool
+     */
+    public readonly bool $isNamespaceCatchAll;
+
+    /**
      * A regular expression pattern used for matching parameters
      *
      * @var array<string,string[]>
@@ -167,7 +175,7 @@ class Route
      * @param string|null $namespace
      * @param bool|null $count_match
      * @param string|null $name
-     * @throws InvalidArgumentException If the provided HTTP method is not valid
+     * @throws InvalidArgumentException If the provided HTTP method is not valid, or the path is "!*"
      */
     public function __construct(
         callable $callback,
@@ -204,6 +212,12 @@ class Route
         // Flag if the path is a negated pattern (starts with "!").
         $this->isNegated = $first == '!';
 
+        // "!*" would mean "no URI": after the "!" the "*" is a literal asterisk that no URI
+        // equals, so the negation made the route run on every request. Refuse it.
+        if ($path === '!' . self::NULL_PATH_VALUE) {
+            throw new InvalidArgumentException('The route path "!*" never matches a URI; it is not allowed.');
+        }
+
         // Set true when the route path is a negated custom-regex pattern, i.e. it starts with "!@"
         // - $this->isNegated is true if the first character is "!"
         // - $second == '@' confirms the custom-regex marker follows the negation
@@ -211,6 +225,11 @@ class Route
 
         // Custom regex if it starts with "@" or is a negated custom regex ("!@")
         $this->isCustomRegex = ($first === '@') || $this->isNegatedCustomRegex;
+
+        // A namespaced "*" route matches the namespace root and everything below it.
+        // It is indexed as a catch-all and always checked with its compiled regex.
+        $this->isNamespaceCatchAll = $this->namespace !== ''
+            && ($path ?? self::NULL_PATH_VALUE) === self::NULL_PATH_VALUE;
 
         $this->isDynamic =
             !$this->isCustomRegex &&
@@ -291,6 +310,9 @@ class Route
      * @param string[] $regexMatchingParams The parameters captured by the route's regex.
      * @param string $uri The URI that matches the route.
      * @return static Returns the current instance for method chaining.
+     *
+     * @deprecated Klein::dispatch() keeps match state per dispatch and no longer reads it from
+     *             the Route. State stored here is never reset and is shared by every dispatch.
      */
     public function setRouteMatchedAgainstUri(array $regexMatchingParams, string $uri): static
     {
@@ -307,6 +329,9 @@ class Route
 
     /**
      * @return string[]
+     *
+     * @deprecated Klein::dispatch() keeps match state per dispatch and no longer reads it from
+     *             the Route. State stored here is never reset and is shared by every dispatch.
      */
     public function getRegexMatchingParams(string $uri): array
     {
@@ -321,6 +346,9 @@ class Route
      *
      * @param string $uri
      * @return bool
+     *
+     * @deprecated Klein::dispatch() keeps match state per dispatch and no longer reads it from
+     *             the Route. State stored here is never reset and is shared by every dispatch.
      */
     public function routeMatchedAgainstUri(string $uri): bool
     {
@@ -399,18 +427,28 @@ class Route
         // If the path is already a user-supplied regex, just wrap it with backticks as PCRE delimiters.
         if ($this->isCustomRegex) {
             $regex = '`' . $this->processedPath . '`';
+        } elseif ($this->isNamespaceCatchAll) {
+            // Compile the namespace itself (it may hold params, e.g. "/org/[i:id]"), then
+            // accept the namespace root or anything below it: "/ns", "/ns/", "/ns/a/b".
+            // No end anchor after "/", but "/nsfoo" is still rejected.
+            // For this route isDynamic reflects the namespace alone (the path is "*").
+            // A trailing "/" of the namespace ("/api/", "/") is dropped first, as the suffix adds it back.
+            $namespaceRegex = RouteRegexCompiler::compileRouteRegexp(rtrim($this->namespace, '/'), $this->isDynamic);
+            // Replace the "$`" end anchor added by compileRouteRegexp() with the root-or-below suffix.
+            $regex = substr($namespaceRegex, 0, -2) . '(?:/|$)`';
         } else {
             // Otherwise, compile a human-readable route (with parameters) into a fully anchored regex.
             // Example result: `^/users/(?P<id>\d+)$`
             $regex = RouteRegexCompiler::compileRouteRegexp($this->processedPath, $this->isDynamic);
+        }
 
-            try {
-                // Validate the resulting regex compiles in PCRE.
-                RouteRegexCompiler::validateRegularExpression($regex);
-            } catch (RegularExpressionCompilationException $e) {
-                // Re-throw as a route-specific exception with context.
-                throw RoutePathCompilationException::createFromRoute($this, $e);
-            }
+        // Validate every kind of route the same way: an invalid regex (e.g. the custom "@/foo(")
+        // must fail here with a clear compilation error, not later as a TypeError when preg_match()
+        // fails on every dispatch.
+        try {
+            RouteRegexCompiler::validateRegularExpression($regex);
+        } catch (RegularExpressionCompilationException $e) {
+            throw RoutePathCompilationException::createFromRoute($this, $e);
         }
 
         return $regex;

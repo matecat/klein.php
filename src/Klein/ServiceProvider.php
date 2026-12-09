@@ -124,18 +124,21 @@ class ServiceProvider
     /**
      * Get the current session's ID
      *
-     * This will start a session if the current session id is null
+     * This will start a session if none is active. A session that is already active (started
+     * by the application or by an earlier call) gives its own ID.
      *
-     * @return string|false
+     * @return string|false The session ID, or "" if the session could not be started
      */
     public function startSession(): false|string
     {
-        if (session_id() === '') {
-            // Attempt to start a session
+        // A session closed with session_write_close() keeps its ID but is not active,
+        // so check the status, not the ID, before starting it.
+        if (session_status() !== PHP_SESSION_ACTIVE) {
             session_start();
-
-            $this->session_id = session_id();
         }
+
+        // Give an ID only for an active session: a session that could not be started gives "".
+        $this->session_id = session_status() === PHP_SESSION_ACTIVE ? session_id() : '';
 
         return $this->session_id;
     }
@@ -219,22 +222,31 @@ class ServiceProvider
         // 1. Escape the raw template string FIRST to neutralize any injected HTML
         $str = htmlspecialchars($str, ENT_QUOTES, 'UTF-8');
 
-        // 2. Apply Markdown-to-HTML conversions on the now-safe string
+        // 2. Replace each specifier with a placeholder ("<0>", "<1>", ...) and keep the formatted
+        // arg aside. The escaped template cannot contain "<", so a placeholder is unambiguous, and
+        // an arg never reaches the Markdown patterns: it cannot start bold, italic or a link.
+        $values = [];
+        if (!empty($args)) {
+            $str = self::substituteArgs($str, $args, $values);
+        }
+
+        // 3. Apply Markdown-to-HTML conversions on the now-safe string
         $md = [
             '/\*\*([^\*]++)\*\*/' => '<strong>$1</strong>',
             '/\*([^\*]++)\*/' => '<em>$1</em>',
         ];
         $str = preg_replace(array_keys($md), $md, $str) ?? $str;
 
-        // 3. Convert Markdown links with dangerous-scheme blocklist
+        // 4. Convert Markdown links with dangerous-scheme blocklist
         $str = preg_replace_callback(
             '/\[([^]]++)]\(([^)]++)\)/',
-            static function (array $matches): string {
+            static function (array $matches) use ($values): string {
                 $text = $matches[1];
                 $url = $matches[2];
 
-                // Decode HTML entities to check the real URL value
-                $decodedUrl = html_entity_decode($url, ENT_QUOTES, 'UTF-8');
+                // Decode HTML entities to check the real URL value. A URL placeholder gets the
+                // raw arg after decoding, so the checks below see the whole arg value.
+                $decodedUrl = strtr(html_entity_decode($url, ENT_QUOTES, 'UTF-8'), $values);
 
                 // Block dangerous URL schemes
                 if (preg_match('/^\s*(javascript|data|vbscript)\s*:/i', $decodedUrl)) {
@@ -243,6 +255,12 @@ class ServiceProvider
 
                 // Only allow safe URL characters — reject URLs with quotes, spaces, or angle brackets
                 if (preg_match('/["\'<>\s]/', $decodedUrl)) {
+                    return $text;
+                }
+
+                // Reject C0 control characters and DEL anywhere in the URL. Browsers strip them
+                // (e.g. "\x01javascript:"), which would let a dangerous scheme slip past the check above.
+                if (preg_match('/[\x00-\x1F\x7F]/', $decodedUrl)) {
                     return $text;
                 }
 
@@ -255,17 +273,58 @@ class ServiceProvider
             $str
         ) ?? $str;
 
-        // 4. Encode args for safe HTML insertion
-        foreach ($args as &$arg) {
-            $arg = htmlentities((string)($arg ?? ''), ENT_QUOTES, 'UTF-8');
-        }
+        // 5. Put the HTML-encoded args in place of the remaining placeholders
+        return strtr($str, array_map(
+            static fn(string $value): string => htmlentities($value, ENT_QUOTES, 'UTF-8'),
+            $values
+        ));
+    }
 
-        // 5. Substitute args via vsprintf
-        if (!empty($args)) {
-            $str = vsprintf($str, $args);
-        }
+    /**
+     * Replace the printf-style specifiers of $str with placeholders, one specifier at a time
+     *
+     * A specifier is "%", an optional "N$" position, optional "-", "+", "0" flags, an optional
+     * width and precision, and a conversion letter (b c d e E f F g G o s u x X). "%%" gives "%".
+     * Positional specifiers do not move the sequential counter. Anything else, and a specifier
+     * with no matching arg, is left as is: vsprintf() would mangle a stray "%" ("50% off") and
+     * throw a ValueError on a missing arg. (The "'c" padding char is not supported: the
+     * template is HTML-escaped first, so its quote is already "&#039;".)
+     *
+     * Each substituted specifier becomes "<N>", and $values["<N>"] holds the raw arg formatted
+     * by sprintf(). The caller encodes the values.
+     *
+     * @param string $str
+     * @param array<mixed> $args The raw args, used in order (keys are ignored)
+     * @param array<string, string> $values Receives the formatted args, keyed by placeholder
+     * @param-out array<string, string> $values
+     * @return string
+     */
+    private static function substituteArgs(string $str, array $args, array &$values): string
+    {
+        $args = array_values($args);
+        $next = 0;
 
-        return $str;
+        return preg_replace_callback(
+            '/%(?:%|(?:([1-9][0-9]*+)\$)?+([-+0]*+[0-9]*+(?:\.[0-9]++)?+[bcdeEfFgGosuxX]))/',
+            static function (array $m) use ($args, &$next, &$values): string {
+                // No specifier group: the match is "%%".
+                if ($m[2] === null) {
+                    return '%';
+                }
+
+                $index = $m[1] !== null ? (int)$m[1] - 1 : $next++;
+                if (!array_key_exists($index, $args)) {
+                    return $m[0];
+                }
+
+                $placeholder = '<' . count($values) . '>';
+                $values[$placeholder] = sprintf('%' . $m[2], (string)($args[$index] ?? ''));
+
+                return $placeholder;
+            },
+            $str,
+            flags: PREG_UNMATCHED_AS_NULL
+        ) ?? $str;
     }
 
     /**
@@ -445,7 +504,9 @@ class ServiceProvider
         assert($this->request !== null);
 
         $value = $param !== null ? $this->request->param($param) : null;
-        return $this->validate($value !== null ? (string)$value : null, $err);
+        // An array (e.g. "?id[]=1") has no string form: casting it gives "Array" (with a warning),
+        // and that string would be validated. Validate null instead.
+        return $this->validate(is_scalar($value) ? (string)$value : null, $err);
     }
 
 

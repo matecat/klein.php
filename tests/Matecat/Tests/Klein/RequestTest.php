@@ -124,8 +124,8 @@ class RequestTest extends Klein\AbstractKleinTestCase
         // Set our named params
         $request->paramsNamed()->replace($named);
 
-        // Merge our params for our expected results
-        $params = array_merge($params_get, $params_post, $cookies, $named);
+        // Merge our params for our expected results (cookies first: GET and POST override them)
+        $params = array_merge($cookies, $params_get, $params_post, $named);
 
         $this->assertSame($params, $request->params());
         $this->assertSame($params['num'], $request->param('num'));
@@ -141,7 +141,7 @@ class RequestTest extends Klein\AbstractKleinTestCase
 
         // Create our filter and expected results
         $filter = ['page', 'user', 'num', 'this-key-never-showed-up-anywhere'];
-        $expected = ['page' => '2', 'user' => 'Rican7', 'num' => '3', 'this-key-never-showed-up-anywhere' => null];
+        $expected = ['page' => '2', 'user' => 'Rican7', 'num' => '2', 'this-key-never-showed-up-anywhere' => null];
 
         // Create the request
         $request = new Request(
@@ -329,6 +329,9 @@ class RequestTest extends Klein\AbstractKleinTestCase
         );
     }
 
+    /**
+     * @throws \Random\RandomException
+     */
     public function testId(): void
     {
         // Create two requests
@@ -341,8 +344,6 @@ class RequestTest extends Klein\AbstractKleinTestCase
 
         // Make sure that multiple calls yield the same result
         $this->assertSame($request_one->id(), $request_one->id());
-        $this->assertSame($request_one->id(), $request_one->id());
-        $this->assertSame($request_two->id(), $request_two->id());
         $this->assertSame($request_two->id(), $request_two->id());
 
         // Make sure the ID's are unique to each request

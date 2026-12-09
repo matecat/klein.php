@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace Klein\Tree;
 
+use Generator;
 use Klein\Routes\Route;
 
 class RadixRouteIndex implements IndexInterface
@@ -73,8 +74,16 @@ class RadixRouteIndex implements IndexInterface
         $splitResult = preg_split('`[\[(.?+*{]`', $path, 2);
         $literalPrefixParts = ($splitResult !== false && isset($splitResult[0])) ? $splitResult[0] : '';
 
-        // If no usable literal prefix, or the route is a custom regex, index it as a catch-all.
-        if ($literalPrefixParts == '' || $route->isCustomRegex) {
+        // If no usable literal prefix, or the route is a custom regex, a namespaced "*"
+        // (it must be visible for the namespace root and every path below it) or a negated route
+        // (it matches every path except its own, so it must be checked whatever bucket the
+        // dispatcher picks), index it as a catch-all.
+        if (
+            $literalPrefixParts == ''
+            || $route->isCustomRegex
+            || $route->isNamespaceCatchAll
+            || $route->isNegated
+        ) {
             $this->catchAllRoute[$route->hash] = $route;
             return;
         }
@@ -126,12 +135,40 @@ class RadixRouteIndex implements IndexInterface
     }
 
     /**
-     * Matches the given URI against predefined routes and determines the longest common prefix.
+     * Returns the candidate routes of the longest indexed literal prefix of the URI: the first
+     * bucket of findPossibleRoutesByPrefix(). It does not check whether any of them matches the
+     * path; the dispatcher walks findPossibleRoutesByPrefix() instead, so it can fall back to
+     * shorter prefixes.
      *
      * @param string $uri The URI to match (normalized to start with "/").
-     * @return Route[] Flat map of candidate routes keyed by route hash, aggregated across prefixes.
+     * @return Route[] Candidate routes keyed by route hash; empty when no prefix is indexed.
      */
     public function findPossibleRoutes(string $uri): array
+    {
+        // The first non-empty bucket is the one for the longest indexed prefix of the URI.
+        foreach ($this->findPossibleRoutesByPrefix($uri) as $candidates) {
+            return $candidates;
+        }
+
+        // No matching prefix found.
+        return [];
+    }
+
+    /**
+     * Yields the candidate routes of every indexed literal prefix of the URI, longest prefix first.
+     *
+     * Each yielded bucket holds the routes indexed under that prefix and under all its children
+     * (through the parent links), so a shorter prefix's bucket is a superset of a longer one's.
+     * Empty buckets are skipped. The dispatcher walks the buckets and stops at the first one
+     * that holds a route whose path matches the URI; this lets a request fall back to a route
+     * with a shorter literal prefix when the deeper buckets hold no path match.
+     *
+     * Example: "/a/b/c" is searched as "/a/b/c", "/a/b", "/a", "/".
+     *
+     * @param string $uri The URI to match (normalized to start with "/").
+     * @return Generator<int, array<string, Route>> Non-empty buckets keyed by route hash.
+     */
+    public function findPossibleRoutesByPrefix(string $uri): Generator
     {
         // Normalize: ensure the URI begins with "/" so prefix lookups are consistent.
         if (!str_starts_with($uri, '/')) {
@@ -139,10 +176,10 @@ class RadixRouteIndex implements IndexInterface
         }
 
         // Tokenize the path to allow building decreasing prefixes.
-        // Example: "/a/b/c" -> ["", "a", "b", "c"] then searched as "/a/b/c", "/a/b", "/a", "/".
+        // Example: "/a/b/c" -> ["", "a", "b", "c"]
         $paths = explode('/', $uri);
 
-        // Search from the longest path down to the root to find the first matching prefix.
+        // Search from the longest path down to the root.
         $arraySize = count($paths);
         for ($i = 0; $i < $arraySize; $i++) {
             // Build the current prefix by slicing off i trailing segments.
@@ -158,21 +195,17 @@ class RadixRouteIndex implements IndexInterface
             if (count($this->radixTree) > 130000) {
                 // @codeCoverageIgnoreStart
                 // use array_walk_recursive for VERY large sets
-                $tmpCommonPrefix = $this->lookupByArrayWalk($prefix);
+                $candidates = $this->lookupByArrayWalk($prefix);
                 // @codeCoverageIgnoreEnd
             } else {
                 // use a faster manual, non-recursive Depth-First Search algorithm for shorter sets
-                $tmpCommonPrefix = $this->lookupByDFS($prefix);
+                $candidates = $this->lookupByDFS($prefix);
             }
 
-            // If any candidates exist, this is the longest matching prefix; return them.
-            if (count($tmpCommonPrefix) !== 0) {
-                return $tmpCommonPrefix;
+            if (count($candidates) !== 0) {
+                yield $candidates;
             }
         }
-
-        // No matching prefix found.
-        return [];
     }
 
     /**

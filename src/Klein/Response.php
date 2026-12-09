@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Klein;
 
+use InvalidArgumentException;
 use Klein\Exceptions\LockedResponseException;
 use Klein\Exceptions\ResponseAlreadySentException;
 use RuntimeException;
@@ -108,7 +109,7 @@ class Response extends AbstractResponse
         }
 
         $this->header('Content-Type', $mimetype ?? 'application/octet-stream');
-        $this->header('Content-Disposition', 'attachment; filename="' . $filename . '"');
+        $this->header('Content-Disposition', $this->contentDisposition($filename));
 
         // If the response is to be chunked, then the content length must not be sent
         // see: https://www.w3.org/Protocols/rfc2616/rfc2616-sec4.html#sec4.4
@@ -142,6 +143,33 @@ class Response extends AbstractResponse
     }
 
     /**
+     * Build the Content-Disposition header value for a file download.
+     *
+     * A plain printable ASCII name without '"' or '\' is used as is. Any other name is made
+     * safe: control characters are removed, '"' and '\' are escaped, and non-ASCII bytes are
+     * replaced by '_' in "filename", with the real name sent in "filename*" (RFC 6266 / RFC 5987).
+     *
+     * @param string $filename
+     * @return string
+     */
+    private function contentDisposition(string $filename): string
+    {
+        if (preg_match('/^[\x20\x21\x23-\x5B\x5D-\x7E]*$/D', $filename)) {
+            return 'attachment; filename="' . $filename . '"';
+        }
+
+        $clean = (string)preg_replace('/[\x00-\x1F\x7F]/', '', $filename);
+        $fallback = (string)preg_replace('/[^\x20-\x7E]/', '_', $clean);
+
+        $header = 'attachment; filename="' . addcslashes($fallback, '"\\') . '"';
+        if ($fallback !== $clean) {
+            $header .= "; filename*=UTF-8''" . rawurlencode($clean);
+        }
+
+        return $header;
+    }
+
+    /**
      * Sends an object as JSON or jsonp by providing the padding prefix
      *
      * It should be noted that this method disables caching
@@ -157,9 +185,20 @@ class Response extends AbstractResponse
      * @return static
      * @throws ResponseAlreadySentException If the response has already been sent
      * @throws LockedResponseException If the response is locked
+     * @throws InvalidArgumentException If the JSON-P prefix is not a JavaScript identifier path
      */
     public function json(mixed $object, ?string $jsonp_prefix = null): static
     {
+        // The JSON-P prefix is emitted as raw JavaScript and is often taken from the request
+        // (e.g. "?callback=..."). Accept only identifier paths such as "cb" or "app.on_data",
+        // so it can never inject code or break out of a <script> block.
+        if (
+            null !== $jsonp_prefix &&
+            !preg_match('/^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/D', $jsonp_prefix)
+        ) {
+            throw new InvalidArgumentException('Invalid JSON-P prefix: it must be a JavaScript identifier path');
+        }
+
         $this->body('');
         $this->noCache();
 
