@@ -552,9 +552,14 @@ class Klein
 
             // Special handling for HEAD requests: send headers only, no body content
             if ($requestMethod == HttpMethod::HEAD->name) {
-                $this->response->body(''); // Ensure an empty body for HEAD
-                // Discard any buffered output so nothing is sent
+                // Discard any buffered output so nothing is sent. This comes first: a locked
+                // response must not stop it, or the buffer stays open and is sent at shutdown.
                 $this->endBuffersToLevel($this->outputBufferLevel, 'ob_end_clean');
+                // Ensure an empty body for HEAD. A locked response keeps its body, as in the
+                // capture branch above.
+                if (!$this->response->isLocked()) {
+                    $this->response->body('');
+                }
             } elseif ($capture === self::DISPATCH_NO_CAPTURE) {
                 // If not capturing output, flush any buffered output to the client
                 $this->endBuffersToLevel($this->outputBufferLevel, 'ob_end_flush');

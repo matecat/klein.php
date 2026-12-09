@@ -449,4 +449,33 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
 
         $this->assertSame('', $this->dispatchAndReturnOutput(MockRequestFactory::create('/page', 'HEAD')));
     }
+
+    /**
+     * Without capture, a HEAD request discards the buffered output even when the route locked
+     * the response. Before, clearing the locked body threw first, so the output buffer stayed
+     * open and its content was sent at the end of the script.
+     *
+     * @throws Throwable
+     */
+    public function testHeadWithALockedResponseDiscardsTheOutputAndClosesTheBuffer(): void
+    {
+        $this->klein_app->respond('GET', '/page', function (Request $request, Response $response): void {
+            echo 'BODY';
+            $response->body('LOCKED');
+            $response->lock();
+        });
+        $afterDispatchRan = false;
+        $this->klein_app->afterDispatch(function () use (&$afterDispatchRan): void {
+            $afterDispatchRan = true;
+        });
+        $level = ob_get_level();
+
+        $this->klein_app->dispatch(MockRequestFactory::create('/page', 'HEAD'), null, false);
+
+        $this->assertSame($level, ob_get_level());
+        $this->expectOutputString('');
+        // The locked body is kept, as with DISPATCH_CAPTURE_AND_RETURN (L27).
+        $this->assertSame('LOCKED', $this->klein_app->response()->body());
+        $this->assertTrue($afterDispatchRan);
+    }
 }
