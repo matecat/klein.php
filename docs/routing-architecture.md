@@ -39,22 +39,33 @@ src/Klein/
 1. Extract the **longest literal prefix** from the route path before any dynamic token (`[`, `(`, `.`, `?`, `+`, `*`, `{`)
    - `/api/v3/projects/[:id]` → literal prefix = `/api/v3/projects/`
    - `*` or custom regex → goes to **catch-all bucket** (no prefix indexable)
+   - Negated routes (`!/path`, `!@regex`) and a namespaced `*` also go to the catch-all bucket: they must be checked whatever bucket the dispatcher picks
 2. Store route under `$radixTree[prefix][route_hash]`
 3. Build **parent-prefix links** upward: `/api/v3/projects/` → `/api/v3/` → `/api/` → `/`
    - These are PHP array references (`&$this->radixTree[$prefix]`) so child routes are reachable from any ancestor prefix
 
-**Dispatch time** (`findPossibleRoutes(uri)`):
+**Dispatch time** (`findPossibleRoutesByPrefix(uri)`):
 
 1. Tokenize the URI into segments: `/api/v3/projects/42` → `["", "api", "v3", "projects", "42"]`
-2. Search **longest prefix first**: try `/api/v3/projects/42`, then `/api/v3/projects/`, then `/api/v3/`, etc.
+2. Search **longest prefix first**: try `/api/v3/projects/42`, then `/api/v3/projects`, then `/api/v3`, etc., down to `/`
 3. Collect routes via **DFS traversal** of the tree node (for ≤130K routes) or `array_walk_recursive` (for very large sets)
-4. Return matched candidate routes — these are the **only** routes that need regex testing
+4. Yield each non-empty bucket in that order. A shorter prefix's bucket contains the routes of the longer ones (parent links).
+
+The dispatcher walks the buckets and stops at the **first bucket that holds a route whose path matches** the URI ("path first, then method"):
+
+- Only the routes of that bucket are dispatched, so a deeper literal prefix still wins over a shorter dynamic route.
+- A bucket whose routes all fail the path match no longer hides the shorter buckets. Example: with `GET /users/new` and `GET /users/[:name]/edit`, `/users/new/edit` falls back from bucket `/users/new` to bucket `/users` and runs the edit route.
+- The method is checked only after the bucket is chosen. A path match with another method answers 405 (with `Allow`), and the request is not handed to a shorter dynamic route that accepts the method.
+- When no bucket holds a path match, the walk ends at `/` and only catch-all routes can still match.
+
+`findPossibleRoutes(uri)` (from `IndexInterface`) returns the first yielded bucket without any path check; the dispatcher does not use it.
 
 ### The Dispatch Pipeline (`Klein::dispatch()` → `filterMatchingRoutes()`)
 
 ```
 Request URI ─┐
-             ├─ RadixRouteIndex::findPossibleRoutes(uri) ─── candidate routes (tree)
+             ├─ RadixRouteIndex::findPossibleRoutesByPrefix(uri) ─ buckets, longest prefix first;
+             │                                                   keep the first one with a path match
              │
              ├─ RadixRouteIndex::getCatchAllRoute() ──────── catch-all routes (regex/wildcard)
              │

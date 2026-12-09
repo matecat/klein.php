@@ -76,6 +76,19 @@ abstract class AbstractKleinTestCase extends TestCase
     }
 
     /**
+     * Makes the shared Klein instance echo the HTTP error code (404, 405, ...) it ends with,
+     * so a test can assert on the dispatch output alone.
+     */
+    protected function registerHttpErrorEcho(): void
+    {
+        $this->klein_app->onHttpError(
+            function (int $code): void {
+                echo $code;
+            }
+        );
+    }
+
+    /**
      * Quick method for dispatching and returning our output from our shared Klein instance
      *
      * This is mostly useful, since the tests would otherwise have to make a bunch of calls

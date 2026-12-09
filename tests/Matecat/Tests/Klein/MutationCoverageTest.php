@@ -24,15 +24,6 @@ use Throwable;
  */
 class MutationCoverageTest extends AbstractKleinTestCase
 {
-    private function registerHttpErrorEcho(): void
-    {
-        $this->klein_app->onHttpError(
-            function (int $code): void {
-                echo $code;
-            }
-        );
-    }
-
     // ---------------------------------------------------------------
     // Dispatch: HTTP method semantics
     // ---------------------------------------------------------------

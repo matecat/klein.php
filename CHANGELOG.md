@@ -1,5 +1,44 @@
 # CHANGELOG
 
+## Unreleased
+
+### Security
+
+- **Route match state leaked across `dispatch()` calls (H1).** The matched flag and the captured params were stored on the `Route` object, so a second `dispatch()` on the same `Klein` instance (long-running workers, tests) skipped the method check: 404, 405 and method-based guards no longer held. The state is now kept per `dispatch()` call.
+- **XSS through control characters in `ServiceProvider::markdown()` links (H2).** A URL such as `"\x01javascript:..."` passed the scheme blocklist, and browsers strip the control character before parsing the scheme. Links whose URL contains a C0 control character or DEL are now dropped.
+- **Script injection through the JSON-P prefix of `Response::json()` (H3).** A `?callback=` value could inject script. The prefix must now be a JavaScript identifier path (for example `cb` or `app.handlers.cb`), otherwise `json()` throws.
+- **Negated custom-regex routes (`!@...`) were not negated (H4).** The catch-all filter never rejected them, so a `!@^/admin` route ran on every URI, `/admin` included. They now apply the same negation rule as the other routes: they run only on the URIs that do not match the pattern. A namespaced `!@` pattern is compiled positive, so the negation is applied once.
+
+### Fixes
+
+- A `*` route inside `with()` now matches the namespace root and every path below it, as in upstream klein (H5). It is indexed as a catch-all and checked with its compiled regex, so the radix lookup of the other routes is unchanged.
+- `Request::userAgent()` reads the normalized `User-Agent` header, with the legacy `USER_AGENT` key as fallback, and returns `''` when it is absent instead of throwing a `TypeError` (M6).
+- `with()` restores the outer namespace in a `finally` block, so an exception thrown while mounting routes no longer leaves the namespace set for the routes registered after it (M7).
+- `with()` loads a route file with `require` instead of `require_once`, so one route file can be mounted under several namespaces (M8).
+
+- Fixed false 404s caused by the radix index. Dispatch used only the bucket of the longest indexed literal prefix of the URI, even when none of its routes matched the path, so a route with a deeper literal prefix could hide a valid route with a shorter one. Example: with `GET /users/new` and `GET /users/[:name]/edit`, the URI `/users/new/edit` answered 404. `Klein::filterMatchingRoutes()` now walks the buckets from the longest prefix to the shortest (`RadixRouteIndex::findPossibleRoutesByPrefix()`) and stops at the first bucket that holds a route whose **path** matches. The HTTP method is checked only after that choice: a path match with another method still answers 405 with the `Allow` header, and the request is not handed to a shorter dynamic route that accepts the method.
+
+### Behavior changes
+
+- URIs that answered 404 only because of the bug now reach the route with the shorter prefix: they answer 200, or 405 when that route has another method.
+- Plain negated routes such as `!/login` are now indexed as catch-all routes, like the negated custom-regex routes (`!@...`), so they are always checked: they fire on every URI except their own path, as in upstream klein. Before, a negated route was indexed under its literal path, so it was tested only when the radix lookup happened to pick a bucket containing it. It was skipped when another route matched in a deeper bucket, and it could itself stop the lookup and hide a valid shorter route: with `!/users/new` and `/users/[:name]/edit`, the URI `/users/new/edit` ran only the negated route. Review negated routes used as guards.
+- A negated route that accepts the request method now turns a 405 into a 200 on the URIs where it fires (the request has a matching route), and `OPTIONS` then answers without the `Allow` header. A negated route restricted to other methods does not change the 405, because negated routes never add methods to `Allow`.
+- `Klein` no longer calls `RadixRouteIndex::findPossibleRoutes()` during dispatch. The method is kept (it is part of `IndexInterface`) and returns the first bucket of `findPossibleRoutesByPrefix()`, but a subclass that overrides it no longer changes dispatch; override `findPossibleRoutesByPrefix()` instead.
+- A 404 for a URI with a deep indexed prefix now tests the routes of the shorter buckets too, down to the root bucket. Requests that match a route cost the same as before.
+
+### Deprecations
+
+- `Route::setRouteMatchedAgainstUri()`, `Route::routeMatchedAgainstUri()` and `Route::getRegexMatchingParams()` are deprecated. The dispatcher no longer reads them, because the match state is now kept per `dispatch()` call (H1). They are kept for backward compatibility.
+
+### CI/CD
+
+- Added Infection mutation testing as a `mutation` job after the tests (PHP 8.3, Xdebug). Pull requests mutate only the changed lines and require MSI >= 80; pushes to `master` mutate the whole `src/` and require MSI >= 84. The report is uploaded as the `mutation-report` artifact. Run it locally with `XDEBUG_MODE=coverage ./vendor/bin/infection --threads=max`.
+- Added tests that pin the observable behavior exposed by escaped mutants (dispatch, errors, request, response, `markdown()`, validator). MSI on `src/` went from 79.39% to 85.24%.
+
+### Dependencies
+
+- Raised `squizlabs/php_codesniffer` to `^4.0.4`: 4.0.1 is affected by CVE-2026-67434 (GHSA-hmqg-cxww-wqhq, OS command injection, fixed in 4.0.2).
+
 ## 3.3.1
 
 ### Fixes

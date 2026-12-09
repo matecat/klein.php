@@ -739,57 +739,74 @@ class Klein
      */
     private function filterMatchingRoutes(string $uri, string $requestMethod, array &$matchedParams): array
     {
-        // Ask the radix-tree handler for candidate routes that share the longest common
-        // literal prefix with the incoming URI. This prunes the search space to likely matches.
-        $routesByTree = $this->radixRouteIndex->findPossibleRoutes($uri);
-
         /**
-         * Filter a set of candidate routes down to those that both:
-         *  - regex-match the incoming $uri, and
-         *  - allow the incoming $requestMethod (HTTP method).
+         * Applies the path rule to a route once its path was tested against the incoming $uri,
+         * for the radix-tree candidates and for the regex catch-all routes alike.
          *
-         * It also:
-         *  - records regex-captured params on successful method+regex matches,
-         *  - keeps track of all methods encountered among regex-matching routes in $matchedMethods,
-         *    which can be used later to build "405 Method Not Allowed" responses.
+         * Returns whether the route matches the PATH (whatever the method). Routes that match the
+         * path with another method are kept: they feed the "405 Method Not Allowed" handling.
+         * It also records the captured params for the routes whose path AND method both match,
+         * so the dispatch loop knows which routes to run.
+         *
+         * @param array<int|string, string> $params
          */
-        $routesByTree = array_filter(
-            $routesByTree,
-            function ($route) use ($uri, $requestMethod, &$matchedParams) {
-                // If the route is NOT dynamic (i.e., it has no parameter placeholders like [id]),
-                // we consider it a valid/eligible match immediately without compiling a regex.
-                if ($route->isDynamic || $route->isNegated) {
-                    // Test the route's compiled regex against the URI and capture params if it matches.
-                    $matched = (bool)preg_match($route->getCompiledRegex(), $uri, $params);
-                } else {
-                    $params = [];
-                    $matched = $route->namespace ?
-                        $route->namespace . $route->originalPath === $uri :
-                        $route->originalPath === $uri;
-                }
-
-                // Check if the incoming HTTP method is allowed by the route.
-                // Supports arrays of methods and special HEAD/GET handling.
-                $matchedMethod = $this->matchesMethod($requestMethod, $route->method);
-
-                // If the regex match result equals the route's negation flag, the route should not match:
-                // - When $matched is true and the route is negated (isNegated = true), reject it.
-                // - When $matched is false and the route is not negated (isNegated = false), reject it.
-                // Only the opposite combinations are considered a valid path match.
-                if ($matched === $route->isNegated) {
-                    return false;
-                }
-
-                // If the method matches too, record params and mark this URI as matched for the route.
-                // matchesMethod(...) returns true if $requestMethod is permitted by $route->method
-                // (supports arrays of methods and special HEAD/GET handling).
-                if ($matchedMethod) {
-                    $matchedParams[$route->hash] = $params;
-                }
-
-                return true;
+        $acceptPathMatch = function (
+            Route $route,
+            bool $matched,
+            array $params
+        ) use (
+            $requestMethod,
+            &$matchedParams
+        ): bool {
+            // If the regex match result equals the route's negation flag, the route should not match:
+            // - When $matched is true and the route is negated (isNegated = true), reject it.
+            // - When $matched is false and the route is not negated (isNegated = false), reject it.
+            // Only the opposite combinations are considered a valid path match.
+            if ($matched === $route->isNegated) {
+                return false;
             }
-        );
+
+            // If the method matches too, record params and mark this URI as matched for the route.
+            // matchesMethod(...) returns true if $requestMethod is permitted by $route->method
+            // (supports arrays of methods and special HEAD/GET handling). It is checked only
+            // after the path matched, so the routes rejected by path skip this work.
+            if ($this->matchesMethod($requestMethod, $route->method)) {
+                $matchedParams[$route->hash] = $params;
+            }
+
+            return true;
+        };
+
+        // Keep the radix-tree candidates whose PATH matches the incoming $uri.
+        $treeFilter = function ($route) use ($uri, $acceptPathMatch) {
+            // If the route is NOT dynamic (i.e., it has no parameter placeholders like [id]),
+            // we consider it a valid/eligible match immediately without compiling a regex.
+            // Negated routes are never in the tree: the index stores them as catch-alls.
+            if ($route->isDynamic) {
+                // Test the route's compiled regex against the URI and capture params if it matches.
+                $matched = (bool)preg_match($route->getCompiledRegex(), $uri, $params);
+            } else {
+                $params = [];
+                $matched = $route->namespace ?
+                    $route->namespace . $route->originalPath === $uri :
+                    $route->originalPath === $uri;
+            }
+
+            return $acceptPathMatch($route, $matched, $params);
+        };
+
+        // Walk the radix buckets from the longest literal prefix of the URI to the shortest,
+        // and stop at the first bucket that holds a route whose PATH matches. The method is
+        // checked only after that choice: a path match with another method still stops the
+        // walk and leads to a 405, instead of falling through to a route with a shorter prefix.
+        // A bucket whose routes all fail the path match no longer hides the shorter buckets.
+        $routesByTree = [];
+        foreach ($this->radixRouteIndex->findPossibleRoutesByPrefix($uri) as $candidates) {
+            $routesByTree = array_filter($candidates, $treeFilter);
+            if ($routesByTree !== []) {
+                break;
+            }
+        }
 
         // Fetch catch-all routes (those without a literal prefix) as fallbacks.
         $catchAllRoutes = $this->radixRouteIndex->getCatchAllRoute();
@@ -798,29 +815,14 @@ class Klein
         // 2) are marked as matched for this URI (recording no regex params for catch-alls).
         $catchAllRoutes = array_filter(
             $catchAllRoutes,
-            function ($route) use ($uri, $requestMethod, &$matchedParams) {
-                if ($route->isCustomRegex || $route->isNamespaceCatchAll) {
+            function ($route) use ($uri, $requestMethod, &$matchedParams, $acceptPathMatch) {
+                if ($route->isCustomRegex || $route->isNamespaceCatchAll || $route->isNegated) {
                     // Test the route's compiled regex against the URI and capture params if it matches.
+                    // Same path rule as the tree routes: a plain route needs a match, a negated
+                    // ("!/path" or "!@regex") route needs a non-match.
                     $matched = (bool)preg_match($route->getCompiledRegex(), $uri, $params);
 
-                    // Check if the incoming HTTP method is allowed by the route.
-                    // Supports arrays of methods and special HEAD/GET handling.
-                    $matchedMethod = $this->matchesMethod($requestMethod, $route->method);
-
-                    // Same XOR rule as the tree filter: a plain regex route needs a match,
-                    // a negated ("!@") route needs a non-match. Anything else is rejected.
-                    if ($matched === $route->isNegated) {
-                        return false;
-                    }
-
-                    // If the method matches too, record params for this dispatch.
-                    // matchesMethod(...) returns true if $requestMethod is permitted by $route->method
-                    // (supports arrays of methods and special HEAD/GET handling).
-                    if ($matchedMethod) {
-                        $matchedParams[$route->hash] = $params;
-                    }
-
-                    return true;
+                    return $acceptPathMatch($route, $matched, $params);
                 }
 
                 // matchesMethod(...) returns true if $requestMethod is permitted by $route->method

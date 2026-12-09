@@ -20,15 +20,6 @@ use Throwable;
  */
 class SecurityAuditRegressionTest extends AbstractKleinTestCase
 {
-    private function registerHttpErrorEcho(): void
-    {
-        $this->klein_app->onHttpError(
-            function (int $code): void {
-                echo $code;
-            }
-        );
-    }
-
     // ---------------------------------------------------------------
     // H1: route match state must not leak across dispatch() calls
     // ---------------------------------------------------------------
