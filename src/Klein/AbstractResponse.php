@@ -323,8 +323,10 @@ abstract class AbstractResponse
      * Build one "Name: value" header line, safe to pass to header()
      *
      * PHP refuses (and drops) a header line holding CR or LF, so a value such as a redirect
-     * URL built from user input could make the whole header disappear. CR, LF and NUL are
-     * stripped instead, so the header is always sent.
+     * URL built from user input could make the whole header disappear. In the value, CR, LF
+     * and NUL are percent-encoded instead, so the header is always sent and a redirect URL
+     * such as "/\n/evil.example" stays a same-site path ("/%0A/evil.example"), not "//evil.example".
+     * In the name they are stripped.
      *
      * @param string $key
      * @param mixed $value
@@ -332,7 +334,9 @@ abstract class AbstractResponse
      */
     private function headerLine(string $key, mixed $value): string
     {
-        return str_replace(["\r", "\n", "\0"], '', $key . ': ' . $value);
+        $unsafe = ["\r", "\n", "\0"];
+
+        return str_replace($unsafe, '', $key) . ': ' . str_replace($unsafe, ['%0D', '%0A', '%00'], (string)$value);
     }
 
     /**
@@ -384,16 +388,16 @@ abstract class AbstractResponse
         // Iterate through our Cookies data collection and set each cookie natively
         /* @var $cookie ResponseCookie */
         foreach ($this->cookies as $cookie) {
-            // Use the built-in PHP "setcookie" function
-            setcookie(
-                $cookie->getName(),
-                $cookie->getValue(),
-                $cookie->getExpire() ?? 0,
-                $cookie->getPath() ?? '',
-                $cookie->getDomain() ?? '',
-                $cookie->getSecure(),
-                $cookie->getHttpOnly()
-            );
+            // Use the built-in PHP "setcookie" function. The options form is the only one that
+            // can send SameSite; an empty path, domain or SameSite sends no attribute.
+            setcookie($cookie->getName(), $cookie->getValue(), [
+                'expires' => $cookie->getExpire(),
+                'path' => $cookie->getPath(),
+                'domain' => $cookie->getDomain(),
+                'secure' => $cookie->getSecure(),
+                'httponly' => $cookie->getHttpOnly(),
+                'samesite' => $cookie->getSameSite(),
+            ]);
         }
 
         return $this;
@@ -505,6 +509,7 @@ abstract class AbstractResponse
      * @param string|null $domain The domain of which to restrict the cookie
      * @param boolean $secure Flag of whether the cookie should only be sent over a HTTPS connection
      * @param boolean $httponly Flag of whether the cookie should only be accessible over the HTTP protocol
+     * @param string $samesite The SameSite attribute ("Lax", "Strict", "None"), or "" to send none
      *
      * @return static
      */
@@ -515,7 +520,8 @@ abstract class AbstractResponse
         ?string $path = '/',
         ?string $domain = null,
         ?bool $secure = false,
-        bool $httponly = false
+        bool $httponly = false,
+        string $samesite = 'Lax'
     ): static {
         if (null === $expiry) {
             $expiry = time() + (3600 * 24 * 30);
@@ -523,7 +529,7 @@ abstract class AbstractResponse
 
         $this->cookies->set(
             $key,
-            new ResponseCookie($key, $value ?? '', $expiry, $path, $domain, $secure, $httponly)
+            new ResponseCookie($key, $value ?? '', $expiry, $path, $domain, $secure, $httponly, $samesite)
         );
 
         return $this;

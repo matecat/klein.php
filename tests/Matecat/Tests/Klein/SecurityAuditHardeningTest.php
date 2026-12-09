@@ -14,6 +14,9 @@ use Klein\Validator;
 use Matecat\Tests\Klein\Mocks\MockRequestFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use ReflectionMethod;
+use RuntimeException;
+use stdClass;
 use Throwable;
 
 /**
@@ -41,8 +44,12 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
 
         // Custom regex routes are checked on every dispatch, so the error surfaces even for
         // an unrelated URI. It must be the clear compilation error, not a TypeError.
-        $this->expectException(RoutePathCompilationException::class);
-        $this->dispatchAndReturnOutput(MockRequestFactory::create('/bar'));
+        try {
+            $this->dispatchAndReturnOutput(MockRequestFactory::create('/bar'));
+            $this->fail('RoutePathCompilationException expected');
+        } catch (RoutePathCompilationException) {
+            $this->assertSame(500, $this->klein_app->response()->code());
+        }
     }
 
     /**
@@ -80,6 +87,31 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
         $this->assertSame('`^/a/b$`', RouteRegexCompiler::compileRouteRegexp('/a/b', false));
     }
 
+    /**
+     * @return array<string, array{string, bool}>
+     */
+    public static function regexDelimiterProvider(): array
+    {
+        return [
+            'static' => ['/a`b', false],
+            'dynamic' => ['/a`b/[i:id]', true],
+        ];
+    }
+
+    /**
+     * The "`" regex delimiter in a path is escaped like any other literal char.
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('regexDelimiterProvider')]
+    public function testBacktickInPathIsEscaped(string $path, bool $isDynamic): void
+    {
+        $regex = RouteRegexCompiler::compileRouteRegexp($path, $isDynamic);
+        $subject = $isDynamic ? '/a`b/42' : '/a`b';
+
+        $this->assertSame(1, preg_match($regex, $subject));
+    }
+
     // ---------------------------------------------------------------
     // M12: CR/LF in a header value no longer drops the header
     // ---------------------------------------------------------------
@@ -88,7 +120,7 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
      * @throws Throwable
      */
     #[RunInSeparateProcess]
-    public function testHeaderValueWithCrLfIsSentWithoutTheLineBreaks(): void
+    public function testHeaderValueWithCrLfIsSentWithEncodedLineBreaks(): void
     {
         // CLI headers can only be observed through Xdebug: calibrate first, skip if not recorded.
         header('X-Probe: 1');
@@ -101,7 +133,7 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
         $response->sendHeaders(false, true);
 
         $headers = xdebug_get_headers();
-        $this->assertContains('Location: /nextSet-Cookie: admin=1', $headers);
+        $this->assertContains('Location: /next%0D%0ASet-Cookie: admin=1', $headers);
         foreach ($headers as $header) {
             $this->assertStringNotContainsString("\n", $header);
             $this->assertStringStartsNotWith('Set-Cookie', $header);
@@ -116,10 +148,20 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
         return [
             'plain value is unchanged' => ['Location', '/next', 'Location: /next'],
             'int value is unchanged' => ['Content-Length', 42, 'Content-Length: 42'],
-            'CR and LF are stripped' => ['Location', "/next\r\nSet-Cookie: a=1", 'Location: /nextSet-Cookie: a=1'],
-            'lone LF is stripped' => ['Location', "/a\nb", 'Location: /ab'],
-            'lone CR is stripped' => ['Location', "/a\rb", 'Location: /ab'],
-            'NUL is stripped' => ['X-Name', "a\0b", 'X-Name: ab'],
+            'CR and LF are percent-encoded' => [
+                'Location',
+                "/next\r\nSet-Cookie: a=1",
+                'Location: /next%0D%0ASet-Cookie: a=1',
+            ],
+            'lone LF is percent-encoded' => ['Location', "/a\nb", 'Location: /a%0Ab'],
+            'a LF cannot turn a path into a protocol-relative URL' => [
+                'Location',
+                "/\n/evil.example",
+                'Location: /%0A/evil.example',
+            ],
+            'lone CR is percent-encoded' => ['Location', "/a\rb", 'Location: /a%0Db'],
+            'NUL is percent-encoded' => ['X-Name', "a\0b", 'X-Name: a%00b'],
+            'CR, LF and NUL are stripped from the name' => ["X-A\r\nB\0", 'v', 'X-AB: v'],
         ];
     }
 
@@ -129,9 +171,9 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
      * @throws Throwable
      */
     #[DataProvider('headerLineProvider')]
-    public function testHeaderLineStripsLineBreaksAndNul(string $key, mixed $value, string $expected): void
+    public function testHeaderLineNeutralizesLineBreaksAndNul(string $key, mixed $value, string $expected): void
     {
-        $line = new \ReflectionMethod(Response::class, 'headerLine');
+        $line = new ReflectionMethod(Response::class, 'headerLine');
 
         $this->assertSame($expected, $line->invoke(new Response(), $key, $value));
     }
@@ -167,12 +209,8 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
     {
         $response = new Response();
 
-        ob_start();
-        try {
-            $response->file(__FILE__, $filename);
-        } finally {
-            ob_end_clean();
-        }
+        $this->expectOutputString((string)file_get_contents(__FILE__));
+        $response->file(__FILE__, $filename);
 
         $this->assertSame($expected, $response->headers()->get('Content-Disposition'));
     }
@@ -221,9 +259,12 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
             'empty string' => ['', false],
             'non-empty array' => [['x'], true],
             'empty array' => [[], false],
-            'object' => [new \stdClass(), true],
+            'object' => [new stdClass(), true],
             'int one' => [1, true],
             'int zero' => [0, false],
+            'float half' => [0.5, true],
+            'float zero' => [0.0, false],
+            'null' => [null, false],
         ];
     }
 
@@ -235,22 +276,8 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
     {
         Validator::addValidator('auditResult', fn(?string $str) => $result);
 
-        $is = true;
-        try {
-            (new Validator('x'))->__call('isAuditResult', []);
-        } catch (ValidationException) {
-            $is = false;
-        }
-
-        $not = true;
-        try {
-            (new Validator('x'))->__call('notAuditResult', []);
-        } catch (ValidationException) {
-            $not = false;
-        }
-
-        $this->assertSame($truthy, $is);
-        $this->assertSame(!$truthy, $not);
+        $this->assertSame($truthy, self::validationPasses(fn() => (new Validator('x'))->__call('isAuditResult', [])));
+        $this->assertSame(!$truthy, self::validationPasses(fn() => (new Validator('x'))->__call('notAuditResult', [])));
     }
 
     /**
@@ -273,13 +300,15 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
     // ---------------------------------------------------------------
 
     /**
-     * @return array<string, array{string}>
+     * @return array<string, array{string, string}>
      */
     public static function nulPathProvider(): array
     {
         return [
-            'encoded' => ['/files/x%00y'],
-            'raw' => ["/files/x\0y"],
+            'encoded NUL' => ['/files/x%00y', '400'],
+            'raw NUL' => ["/files/x\0y", '400'],
+            'other percent-encoding is still served' => ['/files/x%20y', 'served-x y'],
+            'encoded percent sign is not a NUL' => ['/files/x%2500y', 'served-x%00y'],
         ];
     }
 
@@ -287,26 +316,14 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
      * @throws Throwable
      */
     #[DataProvider('nulPathProvider')]
-    public function testNulByteInPathIsRejectedBeforeAnyRoute(string $uri): void
+    public function testNulByteInPathIsRejectedBeforeAnyRoute(string $uri, string $expected): void
     {
         $this->klein_app->respond('GET', '/files/[:name]', function (Request $request): void {
             echo 'served-' . $request->param('name');
         });
         $this->registerHttpErrorEcho();
 
-        $this->assertSame('400', $this->dispatchAndReturnOutput(MockRequestFactory::create($uri)));
-    }
-
-    /**
-     * @throws Throwable
-     */
-    public function testPercentEncodedPathWithoutNulIsStillServed(): void
-    {
-        $this->klein_app->respond('GET', '/files/[:name]', function (Request $request): void {
-            echo 'served-' . $request->param('name');
-        });
-
-        $this->assertSame('served-x y', $this->dispatchAndReturnOutput(MockRequestFactory::create('/files/x%20y')));
+        $this->assertSame($expected, $this->dispatchAndReturnOutput(MockRequestFactory::create($uri)));
     }
 
     // ---------------------------------------------------------------
@@ -381,5 +398,55 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
 
         $this->assertSame('', $this->dispatchAndReturnOutput(MockRequestFactory::create('/page', 'HEAD')));
         $this->assertSame('BODY', $this->dispatchAndReturnOutput(MockRequestFactory::create('/page')));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testHeadCaptureAndReturnClearsTheResponseBody(): void
+    {
+        $this->klein_app->respond('GET', '/page', function (Request $request, Response $response): void {
+            $response->body('BODY');
+        });
+
+        $this->dispatchAndReturnOutput(MockRequestFactory::create('/page', 'HEAD'));
+
+        $this->assertSame('', $this->klein_app->response()->body());
+    }
+
+    /**
+     * A locked response cannot take a new body; dispatch() must still return no output and skip
+     * the after-dispatch callbacks.
+     *
+     * @throws Throwable
+     */
+    public function testHeadCaptureAndReturnWithALockedResponseReturnsEmptyOutput(): void
+    {
+        $this->klein_app->respond('GET', '/page', function (Request $request, Response $response): void {
+            echo 'BODY';
+            $response->lock();
+        });
+        $afterDispatchRan = false;
+        $this->klein_app->afterDispatch(function () use (&$afterDispatchRan): void {
+            $afterDispatchRan = true;
+        });
+
+        $this->assertSame('', $this->dispatchAndReturnOutput(MockRequestFactory::create('/page', 'HEAD')));
+        $this->assertFalse($afterDispatchRan);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testHeadCaptureAndReturnAfterAnErrorHandlerReturnsEmptyOutput(): void
+    {
+        $this->klein_app->onError(function (): void {
+            echo 'handled';
+        });
+        $this->klein_app->respond('GET', '/page', function (): void {
+            throw new RuntimeException('boom');
+        });
+
+        $this->assertSame('', $this->dispatchAndReturnOutput(MockRequestFactory::create('/page', 'HEAD')));
     }
 }

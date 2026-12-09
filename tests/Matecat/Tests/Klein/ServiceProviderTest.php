@@ -117,7 +117,7 @@ class ServiceProviderTest extends Klein\AbstractKleinTestCase
         session_destroy();
     }
 
-    public function testStartSessionFails(): void
+    public function testStartSessionWithAnActiveSessionReturnsItsId(): void
     {
         // Only care about some errors, and keep the old value
         $old_error_val = error_reporting();
@@ -125,12 +125,14 @@ class ServiceProviderTest extends Klein\AbstractKleinTestCase
 
         session_id('');
         session_start();
+        $this->assertSame(PHP_SESSION_ACTIVE, session_status());
 
         $service = new ServiceProvider();
 
         $returned = $service->startSession();
 
-        $this->assertFalse($returned);
+        $this->assertNotSame('', session_id());
+        $this->assertSame(session_id(), $returned);
 
         // Clean up
         session_destroy();

@@ -63,48 +63,17 @@ class RouteRegexCompiler
      */
     public static function compileRouteRegexp(string $path, bool $isDynamic = true): string
     {
-        // Fast path: if there's no '[' and no special chars needing escape, just anchor and return
-        if (
-            !$isDynamic &&
-            $path == str_replace(
-                [
-                    ".",
-                    '"',
-                    "+",
-                    "*",
-                    "?",
-                    "[",
-                    "^",
-                    "]",
-                    "$",
-                    "(",
-                    ")",
-                    "{",
-                    "}",
-                    "=",
-                    "!",
-                    "<",
-                    ">",
-                    "|",
-                    ":",
-                    "-",
-                    "#",
-                    // A literal backslash must be escaped too: unescaped, "/a\b" would compile
-                    // to a word-boundary assertion and match "/a".
-                    "\\"
-                ],
-                '',
-                $path
-            )
-        ) {
-            return "`^$path$`";
+        // Fast path: a static path is a literal. preg_quote() escapes every special char, the
+        // backslash and the "`" delimiter included, so the slow path below is not needed.
+        if (!$isDynamic) {
+            return '`^' . preg_quote($path, '`') . '$`';
         }
 
         // Escape literal segments outside of [...] using a lightweight callback (no closures capturing scope)
         $route = preg_replace_callback(
             self::ROUTE_ESCAPE_REGEX,
             static function ($m) {
-                return preg_quote($m[0]);
+                return preg_quote($m[0], '`');
             },
             $path
         );

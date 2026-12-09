@@ -106,7 +106,8 @@ class Validator
             return $str === null || $str === '';
         };
         static::$methods['len'] = function (?string $str, int $min, ?int $max = null) {
-            $len = strlen($str ?? '');
+            // Count characters, not bytes: "é" is 1 character (2 bytes in UTF-8).
+            $len = mb_strlen($str ?? '', 'UTF-8');
             return null === $max ? $len === $min : $len >= $min && $len <= $max;
         };
         static::$methods['int'] = function (?string $str) {
@@ -197,9 +198,10 @@ class Validator
         $result = $validator(...$args);
 
         // "^" accepts only int, float, bool and null operands: a custom validator returning a
-        // string, array or object would throw a TypeError. Cast those to bool first. Other
-        // types keep the original XOR, so int results behave exactly as before.
-        if (is_string($result) || is_array($result) || is_object($result)) {
+        // string, array or object would throw a TypeError, and a float such as 0.5 is truncated
+        // to 0. Cast every non-int result to bool first. Int results keep the original XOR, so
+        // they behave exactly as before.
+        if (!is_int($result)) {
             $result = (bool)$result;
         }
 

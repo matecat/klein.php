@@ -169,11 +169,10 @@ class Request
     public function id(bool $hash = true): ?string
     {
         if (null === $this->id) {
-            // Random, not time-based (uniqid() can be guessed). The formats are unchanged:
-            // 40 hex chars (the old sha1 length) when hashed, 13 hex chars (the old uniqid() length) when not.
-            $this->id = $hash
-                ? bin2hex(random_bytes(20))
-                : substr(bin2hex(random_bytes(7)), 0, 13);
+            // Random, not time-based (uniqid() can be guessed). Same lengths as before:
+            // 40 hex chars (sha1) when hashed, 13 (uniqid()) when not.
+            $id = bin2hex(random_bytes(20));
+            $this->id = $hash ? $id : substr($id, 0, 13);
         }
 
         return $this->id;
@@ -289,12 +288,13 @@ class Request
             $attributes = [];
         }
 
-        // Merge our params in the get, post, cookies, named order
+        // Merge our params in the cookies, get, post, named order (the last one wins).
+        // Cookies come first, so a cookie can never override a GET or POST value with the same name.
         return array_merge(
             $attributes,
+            $this->cookies->all($mask, false),
             $this->params_get->all($mask, false),
             $this->params_post->all($mask, false),
-            $this->cookies->all($mask, false),
             $this->params_named->all($mask, false) // Add our named params last
         );
     }
@@ -462,14 +462,17 @@ class Request
 
         // Override
         if ($allow_override && $method === HttpMethod::POST->name) {
-            // For legacy servers, override the HTTP method with the X-HTTP-Method-Override header or _method parameter
-            if ($this->server->exists('X_HTTP_METHOD_OVERRIDE')) {
-                $method = $this->server->get('X_HTTP_METHOD_OVERRIDE', $method);
-            } else {
-                $method = $this->param('_method', $method);
-            }
+            // Sources, in order: the X-HTTP-Method-Override header (or the legacy X_HTTP_METHOD_OVERRIDE
+            // server key), then a POST or GET "_method" param. Cookies and named params are not read.
+            // Only a known HTTP method is accepted, otherwise the request stays a POST.
+            $override = $this->headers->get('X-Http-Method-Override')
+                ?? $this->server->get('X_HTTP_METHOD_OVERRIDE')
+                ?? $this->params_post->get('_method')
+                ?? $this->params_get->get('_method');
 
-            $method = strtoupper($method);
+            if (is_string($override)) {
+                $method = HttpMethod::tryFrom(strtoupper($override))->value ?? $method;
+            }
         }
 
         // We're doing a check

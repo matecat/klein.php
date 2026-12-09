@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace Klein\DataCollection;
 
 use InvalidArgumentException;
+use Klein\Exceptions\DuplicateRouteNameException;
 use Klein\Routes\Route;
 
 /**
@@ -134,8 +135,12 @@ class RouteCollection extends DataCollection
      * Thankfully, because routes are all objects, this
      * takes little memory as it's simply moving references around
      *
+     * Two different routes with the same name are refused: the second one would silently take
+     * the name, so getPathFor() would build the path of a route the caller did not mean.
+     *
      * @return static
      * @throws InvalidArgumentException
+     * @throws DuplicateRouteNameException When two different routes have the same name
      */
     public function prepareNamed(): static
     {
@@ -150,6 +155,11 @@ class RouteCollection extends DataCollection
             $route_name = $route->getName();
 
             if (null !== $route_name) {
+                $existing = $prepared->get($route_name);
+                if ($existing instanceof Route && $existing !== $route) {
+                    throw DuplicateRouteNameException::create($route_name, $existing, $route);
+                }
+
                 // Add the route to the new set with the new name
                 $prepared->set($route_name, $route);
             } else {

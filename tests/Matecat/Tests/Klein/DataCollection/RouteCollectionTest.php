@@ -13,6 +13,7 @@
 namespace Matecat\Tests\Klein\DataCollection;
 
 use Klein\DataCollection\RouteCollection;
+use Klein\Exceptions\DuplicateRouteNameException;
 use Klein\Routes\Route;
 use Matecat\Tests\Klein\AbstractKleinTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -174,6 +175,7 @@ class RouteCollectionTest extends AbstractKleinTestCase
 
     /**
      * @throws InvalidArgumentException
+     * @throws DuplicateRouteNameException
      */
     #[DataProvider('sampleDataProvider')]
     public function testPrepareNamed(Route $sample_route, Route $sample_other_route, Route $sample_named_route): void
@@ -202,6 +204,7 @@ class RouteCollectionTest extends AbstractKleinTestCase
 
     /**
      * @throws InvalidArgumentException
+     * @throws DuplicateRouteNameException
      */
     #[DataProvider('sampleDataProvider')]
     public function testRouteOrderDoesntChangeAfterPreparing(Route $sample_route, Route $sample_other_route, Route $sample_named_route): void

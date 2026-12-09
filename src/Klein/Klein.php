@@ -425,7 +425,7 @@ class Klein
             // A NUL byte (raw or "%00") has no use in a path, and once decoded into a named param
             // it can truncate the value in C-based sinks (file system, some DB drivers).
             // Reject the request before any route runs.
-            if (str_contains(rawurldecode($uri), "\0")) {
+            if (str_contains($uri, "\0") || str_contains($uri, '%00')) {
                 throw HttpException::createFromCode(400);
             }
 
@@ -524,8 +524,18 @@ class Klein
                 // If the strategy decides to return content immediately, short-circuit here
                 $captured = $this->handleCaptureStrategy($capture);
                 if ($captured !== null) {
-                    // A HEAD response has no body, so the captured output is not returned either.
-                    return $requestMethod == HttpMethod::HEAD->name ? '' : $captured;
+                    // A HEAD response has no body: return no output and clear the body, as the
+                    // HEAD block below does for the other modes. A locked response (the route
+                    // or an error handler locked it) keeps its body, but still returns no output.
+                    if ($requestMethod == HttpMethod::HEAD->name) {
+                        if (!$this->response->isLocked()) {
+                            $this->response->body('');
+                        }
+
+                        return '';
+                    }
+
+                    return $captured;
                 }
                 // Normalize unknown capture modes to "no capture"
                 if (
@@ -967,28 +977,28 @@ class Klein
                     if (is_callable($callback)) {
                         /** @var callable $callback */
                         call_user_func($callback, $this, $message, $exceptionClass, $throwable);
-                        //Lock our response, since we probably don't want anything else messing with our error code/body
-                        $this->response->lock();
-                        return;
+                    } else {
+                        // Non-callable callbacks are treated as redirect targets
+                        $this->service->flash($message);
+                        $this->response->redirect((string)$callback);
                     }
-
-                    // Non-callable callbacks are treated as redirect targets
-                    $this->service->flash($message);
-                    $this->response->redirect((string)$callback);
-                    // Lock our response, since we probably don't want anything else messing with our error code/body
+                    // Lock our response: nothing else should change our error code/body
                     $this->response->lock();
                     return;
                 }
             } elseif ($throwable instanceof RoutePathCompilationException) {
-                $this->endBuffersToLevel($this->outputBufferLevel, 'ob_end_clean');
                 throw $throwable;
             } else {
-                $this->response->code(500);
-                $this->endBuffersToLevel($this->outputBufferLevel, 'ob_end_clean');
                 throw new UnhandledException($message, $throwable->getCode(), $throwable);
             }
         } catch (Throwable $e) {
-            // Make sure to clean the output buffer before bailing
+            // Every exception leaving here, including one thrown by an error handler (a handler may
+            // rethrow on purpose, to hand the error to an outer handler), marks the response as a 500
+            // unless a route locked it, so a caller that sends the response anyway does not send a 200.
+            // Then clean the output buffer before bailing.
+            if (!$this->response->isLocked()) {
+                $this->response->code(500);
+            }
             $this->endBuffersToLevel($this->outputBufferLevel, 'ob_end_clean');
             throw $e;
         }

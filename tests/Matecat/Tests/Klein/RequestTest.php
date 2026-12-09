@@ -124,8 +124,8 @@ class RequestTest extends Klein\AbstractKleinTestCase
         // Set our named params
         $request->paramsNamed()->replace($named);
 
-        // Merge our params for our expected results
-        $params = array_merge($params_get, $params_post, $cookies, $named);
+        // Merge our params for our expected results (cookies first: GET and POST override them)
+        $params = array_merge($cookies, $params_get, $params_post, $named);
 
         $this->assertSame($params, $request->params());
         $this->assertSame($params['num'], $request->param('num'));
@@ -141,7 +141,7 @@ class RequestTest extends Klein\AbstractKleinTestCase
 
         // Create our filter and expected results
         $filter = ['page', 'user', 'num', 'this-key-never-showed-up-anywhere'];
-        $expected = ['page' => '2', 'user' => 'Rican7', 'num' => '3', 'this-key-never-showed-up-anywhere' => null];
+        $expected = ['page' => '2', 'user' => 'Rican7', 'num' => '2', 'this-key-never-showed-up-anywhere' => null];
 
         // Create the request
         $request = new Request(
