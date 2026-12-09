@@ -74,7 +74,7 @@ final class ReferenceMatcher
             return $route->namespace . $route->originalPath === $uri ? [] : null;
         }
 
-        $matched = (bool)preg_match($route->getCompiledRegex(), $uri, $captures);
+        $matched = (bool)preg_match($route->getCompiledRegex(), $uri, $captures, PREG_UNMATCHED_AS_NULL);
         if ($matched === $route->isNegated) {
             return null;
         }
@@ -83,7 +83,9 @@ final class ReferenceMatcher
     }
 
     /**
-     * @param array<int|string, string> $captures
+     * An optional group absent from the URI (null) gives no key.
+     *
+     * @param array<int|string, string|null> $captures
      *
      * @return array<string, string>
      */
@@ -91,7 +93,7 @@ final class ReferenceMatcher
     {
         $named = [];
         foreach ($captures as $key => $value) {
-            if (is_string($key)) {
+            if (is_string($key) && $value !== null) {
                 $named[$key] = $value;
             }
         }

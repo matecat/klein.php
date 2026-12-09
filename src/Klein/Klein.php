@@ -445,9 +445,12 @@ class Klein
                         // RFC 3986: decode percent-encoded octets without converting '+' to space.
                         // Only merge string-keyed (named) captures; numeric keys are positional
                         // regex groups (full match, unnamed groups) and not meaningful named params.
+                        // A null value is an optional param absent from the URI: it sets no key, so
+                        // a GET or POST param with the same name, or the value set by an earlier
+                        // route, stays visible.
                         $paramsNamed = $this->request->paramsNamed()->all();
                         foreach ($matchedParams[$route->hash] as $key => $value) {
-                            if (is_numeric($key)) {
+                            if (is_numeric($key) || $value === null) {
                                 continue;
                             }
                             $paramsNamed[$key] = rawurldecode($value);
@@ -753,7 +756,7 @@ class Klein
      *
      * @param string $uri The URI to be matched against the routes.
      * @param string $requestMethod
-     * @param array<string, array<int|string, string>> $matchedParams Filled with route hash => captured
+     * @param array<string, array<int|string, string|null>> $matchedParams Filled with route hash => captured
      *                                                                params for every route whose path AND
      *                                                                method both match this request.
      * @return Route[] An associative array of route objects that match the given URI
@@ -771,7 +774,7 @@ class Klein
          * It also records the captured params for the routes whose path AND method both match,
          * so the dispatch loop knows which routes to run.
          *
-         * @param array<int|string, string> $params
+         * @param array<int|string, string|null> $params
          */
         $acceptPathMatch = function (
             Route $route,
@@ -807,7 +810,8 @@ class Klein
             // Negated routes are never in the tree: the index stores them as catch-alls.
             if ($route->isDynamic) {
                 // Test the route's compiled regex against the URI and capture params if it matches.
-                $matched = (bool)preg_match($route->getCompiledRegex(), $uri, $params);
+                // An optional group absent from the URI is captured as null, whatever its position.
+                $matched = (bool)preg_match($route->getCompiledRegex(), $uri, $params, PREG_UNMATCHED_AS_NULL);
             } else {
                 $params = [];
                 $matched = $route->namespace ?
@@ -848,7 +852,7 @@ class Klein
                     // Test the route's compiled regex against the URI and capture params if it matches.
                     // Same path rule as the tree routes: a plain route needs a match, a negated
                     // ("!/path" or "!@regex") route needs a non-match.
-                    $matched = (bool)preg_match($route->getCompiledRegex(), $uri, $params);
+                    $matched = (bool)preg_match($route->getCompiledRegex(), $uri, $params, PREG_UNMATCHED_AS_NULL);
 
                     return $acceptPathMatch($route, $matched, $params);
                 }

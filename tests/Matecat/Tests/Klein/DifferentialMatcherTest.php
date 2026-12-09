@@ -196,7 +196,7 @@ final class DifferentialMatcherTest extends TestCase
         }
 
         $filter = Closure::bind(
-            /** @return array{array<Route>, array<string, array<int|string, string>>} */
+            /** @return array{array<Route>, array<string, array<int|string, string|null>>} */
             function (string $uri): array {
                 $params = [];
                 $matched = $this->filterMatchingRoutes($uri, 'GET', $params);
@@ -209,7 +209,7 @@ final class DifferentialMatcherTest extends TestCase
         assert($filter instanceof Closure);
 
         return static function (string $uri) use ($filter, $ordinals): array {
-            /** @var array{array<Route>, array<string, array<int|string, string>>} $result */
+            /** @var array{array<Route>, array<string, array<int|string, string|null>>} $result */
             $result = $filter($uri);
             [$matched, $params] = $result;
             $out = [];
