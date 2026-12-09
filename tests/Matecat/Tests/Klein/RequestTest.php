@@ -329,6 +329,9 @@ class RequestTest extends Klein\AbstractKleinTestCase
         );
     }
 
+    /**
+     * @throws \Random\RandomException
+     */
     public function testId(): void
     {
         // Create two requests

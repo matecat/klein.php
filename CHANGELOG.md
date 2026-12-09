@@ -15,6 +15,18 @@
 - `Request::userAgent()` reads the normalized `User-Agent` header, with the legacy `USER_AGENT` key as fallback, and returns `''` when it is absent instead of throwing a `TypeError` (M6).
 - `with()` restores the outer namespace in a `finally` block, so an exception thrown while mounting routes no longer leaves the namespace set for the routes registered after it (M7).
 - `with()` loads a route file with `require` instead of `require_once`, so one route file can be mounted under several namespaces (M8).
+- A custom regex route (`@...`) is now validated when it is compiled, like the other routes. An invalid pattern such as `@/foo(` throws `RoutePathCompilationException`; before, `preg_match()` failed and every dispatch ended in a `TypeError`, whatever the URI (M10).
+- A literal backslash in a static path is escaped. Before, `/a\b` compiled to a word-boundary assertion and matched `/a`, never `/a\b` (M11).
+- `AbstractResponse::sendHeaders()` strips CR, LF and NUL from each header line. PHP refuses a header line with a line break, so a redirect URL built from user input could make the `Location` header disappear (M12).
+- `Response::file()` builds a safe `Content-Disposition` header: control characters are removed, `"` and `\` are escaped, and a non-ASCII name is sent in `filename*` (RFC 6266), with `_` for the non-ASCII bytes in `filename`. A plain printable ASCII name gives the same header as before (M13).
+- `Request::isSecure()` returns `false` when `HTTPS` is `off` (as set by IIS); any other non-empty value still means HTTPS (M16).
+- A custom validator may return a string, an array or an object: the result is cast to `bool`. Before, the negation XOR threw a `TypeError`. Integer and boolean results behave as before (M18).
+- A request whose path contains a NUL byte, raw or as `%00`, answers 400 before any route runs, so a NUL can no longer reach a named param (L19).
+- `Request::id()` uses `random_bytes()` instead of `uniqid()`, which could be guessed. The formats are unchanged: 40 hex chars, or 13 with `id(false)` (L20).
+- `ServiceProvider::validateParam()` validates `null` when the param is an array (e.g. `?tags[]=a`), instead of the string `"Array"` with a warning (L23).
+- `Request::query()` works when `QUERY_STRING` is not set; it threw a `TypeError` (L24).
+- Two README examples used the positional forms `respond('/path', $cb)` and `respond($cb)`, which throw a `TypeError` in this fork. They now use named arguments (L25).
+- A HEAD request dispatched with `DISPATCH_CAPTURE_AND_RETURN` returns an empty string, as it already sends no body in the other modes (L27).
 
 - Fixed false 404s caused by the radix index. Dispatch used only the bucket of the longest indexed literal prefix of the URI, even when none of its routes matched the path, so a route with a deeper literal prefix could hide a valid route with a shorter one. Example: with `GET /users/new` and `GET /users/[:name]/edit`, the URI `/users/new/edit` answered 404. `Klein::filterMatchingRoutes()` now walks the buckets from the longest prefix to the shortest (`RadixRouteIndex::findPossibleRoutesByPrefix()`) and stops at the first bucket that holds a route whose **path** matches. The HTTP method is checked only after that choice: a path match with another method still answers 405 with the `Allow` header, and the request is not handed to a shorter dynamic route that accepts the method.
 
@@ -25,6 +37,7 @@
 - A negated route that accepts the request method now turns a 405 into a 200 on the URIs where it fires (the request has a matching route), and `OPTIONS` then answers without the `Allow` header. A negated route restricted to other methods does not change the 405, because negated routes never add methods to `Allow`.
 - `Klein` no longer calls `RadixRouteIndex::findPossibleRoutes()` during dispatch. The method is kept (it is part of `IndexInterface`) and returns the first bucket of `findPossibleRoutesByPrefix()`, but a subclass that overrides it no longer changes dispatch; override `findPossibleRoutesByPrefix()` instead.
 - A 404 for a URI with a deep indexed prefix now tests the routes of the shorter buckets too, down to the root bucket. Requests that match a route cost the same as before.
+- The hardening fixes M10 to L27 change only malformed input; valid requests and routes behave as before. A path with a NUL byte answers 400 (before: the matching route, or 404), and no route runs, `*` routes included. An invalid custom regex route throws `RoutePathCompilationException` instead of an `UnhandledException` wrapping a `TypeError`. HEAD with `DISPATCH_CAPTURE_AND_RETURN` returns `''` instead of the captured output.
 
 ### Deprecations
 

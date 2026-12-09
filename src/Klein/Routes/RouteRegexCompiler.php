@@ -88,7 +88,10 @@ class RouteRegexCompiler
                     "|",
                     ":",
                     "-",
-                    "#"
+                    "#",
+                    // A literal backslash must be escaped too: unescaped, "/a\b" would compile
+                    // to a word-boundary assertion and match "/a".
+                    "\\"
                 ],
                 '',
                 $path

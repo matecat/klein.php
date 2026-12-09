@@ -257,6 +257,9 @@ class MutationCoverageTest extends AbstractKleinTestCase
         $this->assertSame(['a' => '1', 'missing' => null], $request->params(['a', 'missing']));
     }
 
+    /**
+     * @throws \Random\RandomException
+     */
     public function testRequestIdIsHashedByDefault(): void
     {
         $this->assertMatchesRegularExpression('/^[0-9a-f]{40}$/', (string)(new Request())->id());

@@ -320,6 +320,22 @@ abstract class AbstractResponse
     }
 
     /**
+     * Build one "Name: value" header line, safe to pass to header()
+     *
+     * PHP refuses (and drops) a header line holding CR or LF, so a value such as a redirect
+     * URL built from user input could make the whole header disappear. CR, LF and NUL are
+     * stripped instead, so the header is always sent.
+     *
+     * @param string $key
+     * @param mixed $value
+     * @return string
+     */
+    private function headerLine(string $key, mixed $value): string
+    {
+        return str_replace(["\r", "\n", "\0"], '', $key . ': ' . $value);
+    }
+
+    /**
      * Send our HTTP headers
      *
      * @param boolean $cookies_also Whether to also send the cookies after sending the normal headers
@@ -340,7 +356,7 @@ abstract class AbstractResponse
 
         // Iterate through our Headers data collection and send each header
         foreach ($this->headers as $key => $value) {
-            header($key . ': ' . $value, false);
+            header($this->headerLine($key, $value), false);
         }
 
         if ($cookies_also) {

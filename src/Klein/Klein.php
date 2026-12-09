@@ -422,6 +422,13 @@ class Klein
         $matchedParams = [];
 
         try {
+            // A NUL byte (raw or "%00") has no use in a path, and once decoded into a named param
+            // it can truncate the value in C-based sinks (file system, some DB drivers).
+            // Reject the request before any route runs.
+            if (str_contains(rawurldecode($uri), "\0")) {
+                throw HttpException::createFromCode(400);
+            }
+
             $routes = $this->filterMatchingRoutes($uri, $requestMethod, $matchedParams);
 
             foreach ($routes as $route) {
@@ -517,7 +524,8 @@ class Klein
                 // If the strategy decides to return content immediately, short-circuit here
                 $captured = $this->handleCaptureStrategy($capture);
                 if ($captured !== null) {
-                    return $captured;
+                    // A HEAD response has no body, so the captured output is not returned either.
+                    return $requestMethod == HttpMethod::HEAD->name ? '' : $captured;
                 }
                 // Normalize unknown capture modes to "no capture"
                 if (

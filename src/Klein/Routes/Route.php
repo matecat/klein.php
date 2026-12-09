@@ -421,6 +421,15 @@ class Route
         // If the path is already a user-supplied regex, just wrap it with backticks as PCRE delimiters.
         if ($this->isCustomRegex) {
             $regex = '`' . $this->processedPath . '`';
+
+            // Validate it like any other route: an invalid user regex (e.g. "@/foo(") must fail
+            // here with a clear compilation error, not later as a TypeError when preg_match()
+            // fails on every dispatch.
+            try {
+                RouteRegexCompiler::validateRegularExpression($regex);
+            } catch (RegularExpressionCompilationException $e) {
+                throw RoutePathCompilationException::createFromRoute($this, $e);
+            }
         } elseif ($this->isNamespaceCatchAll) {
             // Compile the namespace itself (it may hold params, e.g. "/org/[i:id]"), then
             // accept the namespace root or anything below it: "/ns", "/ns/", "/ns/a/b".

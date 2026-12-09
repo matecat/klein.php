@@ -451,7 +451,9 @@ class ServiceProvider
         assert($this->request !== null);
 
         $value = $param !== null ? $this->request->param($param) : null;
-        return $this->validate($value !== null ? (string)$value : null, $err);
+        // An array (e.g. "?id[]=1") has no string form: casting it gives "Array" (with a warning),
+        // and that string would be validated. Validate null instead.
+        return $this->validate($value !== null && !is_array($value) ? (string)$value : null, $err);
     }
 
 

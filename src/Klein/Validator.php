@@ -196,6 +196,13 @@ class Validator
         array_unshift($args, $this->str);
         $result = $validator(...$args);
 
+        // "^" accepts only int, float, bool and null operands: a custom validator returning a
+        // string, array or object would throw a TypeError. Cast those to bool first. Other
+        // types keep the original XOR, so int results behave exactly as before.
+        if (is_string($result) || is_array($result) || is_object($result)) {
+            $result = (bool)$result;
+        }
+
         $result = (bool)($result ^ $reverse);
 
         if (!$result) {

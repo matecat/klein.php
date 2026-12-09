@@ -109,7 +109,7 @@ class Response extends AbstractResponse
         }
 
         $this->header('Content-Type', $mimetype ?? 'application/octet-stream');
-        $this->header('Content-Disposition', 'attachment; filename="' . $filename . '"');
+        $this->header('Content-Disposition', $this->contentDisposition($filename));
 
         // If the response is to be chunked, then the content length must not be sent
         // see: https://www.w3.org/Protocols/rfc2616/rfc2616-sec4.html#sec4.4
@@ -140,6 +140,33 @@ class Response extends AbstractResponse
         }
 
         return $this;
+    }
+
+    /**
+     * Build the Content-Disposition header value for a file download.
+     *
+     * A plain printable ASCII name without '"' or '\' is used as is. Any other name is made
+     * safe: control characters are removed, '"' and '\' are escaped, and non-ASCII bytes are
+     * replaced by '_' in "filename", with the real name sent in "filename*" (RFC 6266 / RFC 5987).
+     *
+     * @param string $filename
+     * @return string
+     */
+    private function contentDisposition(string $filename): string
+    {
+        if (preg_match('/^[\x20\x21\x23-\x5B\x5D-\x7E]*$/D', $filename)) {
+            return 'attachment; filename="' . $filename . '"';
+        }
+
+        $clean = (string)preg_replace('/[\x00-\x1F\x7F]/', '', $filename);
+        $fallback = (string)preg_replace('/[^\x20-\x7E]/', '_', $clean);
+
+        $header = 'attachment; filename="' . addcslashes($fallback, '"\\') . '"';
+        if ($fallback !== $clean) {
+            $header .= "; filename*=UTF-8''" . rawurlencode($clean);
+        }
+
+        return $header;
     }
 
     /**
