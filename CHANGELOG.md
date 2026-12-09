@@ -59,6 +59,13 @@
   - **Cookie `SameSite` (L28).** Every cookie set through `Response::cookie()` or `cookies()->set()` is now sent with `SameSite=Lax`: the browser no longer sends it on cross-site subrequests and cross-site POSTs, only on top-level navigations. Pass `samesite: 'None'` (with `secure: true`, which browsers require) for a cookie that must be sent cross-site, or `samesite: ''` to send no attribute as before.
   - **`startSession()` (L31).** With a session already active it returns the session ID instead of `false`. A session closed for writing is started again before its ID is returned. Code that read `false` as "no session" now gets the ID.
   - **`isLen()` (L29).** Length is counted in UTF-8 characters with `mb_strlen()`. A multibyte string that passed a byte limit can now be shorter than the minimum, and one that failed the maximum can now pass.
+- **`$` in a route now means the end of the URI.** Every compiled route regex carries the PCRE `D` modifier, custom `@regex` and `!@regex` routes included. Before, `$` also matched before one trailing newline, so `/users/[i:id]` matched `"/users/42\n"`. Klein matches the raw `REQUEST_URI`, where an encoded newline stays `%0A`, so only a raw `"\n"` is affected, as in a request built by code. Effects:
+  - A URI that ends with a newline no longer matches a route that ends there: it answers 404, or reaches another route that matches it. Static routes already rejected it.
+  - A negated route (`!/login`, `!@^/admin$`) now fires on such a URI (`"/login\n"`), as the URI no longer matches its pattern.
+  - A namespace `*` route (`with('/ns', ...)`) no longer matches `"/ns\n"`.
+  - Unchanged: `[:name]` accepts a newline, so `"/users/abc\n"` still matches `/users/[:name]` with `name` set to `"abc\n"`. A custom regex without `$` (`@/contains`) is not affected.
+  - To keep the old behavior in a custom regex, write `\n?$` or `\Z` instead of `$`, or add `(?m)`.
+  - `Route::getCompiledRegex()` and `RouteRegexCompiler::compileRouteRegexp()` return the regex with the `D` modifier after the closing delimiter. Code that cuts or extends that string must allow for it.
 
 ### Deprecations
 

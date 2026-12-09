@@ -66,7 +66,7 @@ class RouteRegexCompiler
         // Fast path: a static path is a literal. preg_quote() escapes every special char, the
         // backslash and the "`" delimiter included, so the slow path below is not needed.
         if (!$isDynamic) {
-            return '`^' . preg_quote($path, '`') . '$`';
+            return '`^' . preg_quote($path, '`') . '$`D';
         }
 
         // Escape literal segments outside of [...] using a lightweight callback (no closures capturing scope)
@@ -104,7 +104,7 @@ class RouteRegexCompiler
             $route ?? throw new RuntimeException('Unexpected null value from preg_replace_callback')
         );
 
-        return "`^$route$`";
+        return "`^$route$`D";
     }
 
     /**

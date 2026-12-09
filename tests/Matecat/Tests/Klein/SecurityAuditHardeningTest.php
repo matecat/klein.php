@@ -84,7 +84,7 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
      */
     public function testStaticPathWithoutSpecialCharsKeepsTheFastPath(): void
     {
-        $this->assertSame('`^/a/b$`', RouteRegexCompiler::compileRouteRegexp('/a/b', false));
+        $this->assertSame('`^/a/b$`D', RouteRegexCompiler::compileRouteRegexp('/a/b', false));
     }
 
     /**

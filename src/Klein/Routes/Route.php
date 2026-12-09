@@ -425,8 +425,9 @@ class Route
     {
         // Build the regex if it wasn't cached.
         // If the path is already a user-supplied regex, just wrap it with backticks as PCRE delimiters.
+        // The D modifier makes "$" match only at the very end of the URI, not before a trailing "\n".
         if ($this->isCustomRegex) {
-            $regex = '`' . $this->processedPath . '`';
+            $regex = '`' . $this->processedPath . '`D';
         } elseif ($this->isNamespaceCatchAll) {
             // Compile the namespace itself (it may hold params, e.g. "/org/[i:id]"), then
             // accept the namespace root or anything below it: "/ns", "/ns/", "/ns/a/b".
@@ -434,11 +435,11 @@ class Route
             // For this route isDynamic reflects the namespace alone (the path is "*").
             // A trailing "/" of the namespace ("/api/", "/") is dropped first, as the suffix adds it back.
             $namespaceRegex = RouteRegexCompiler::compileRouteRegexp(rtrim($this->namespace, '/'), $this->isDynamic);
-            // Replace the "$`" end anchor added by compileRouteRegexp() with the root-or-below suffix.
-            $regex = substr($namespaceRegex, 0, -2) . '(?:/|$)`';
+            // Replace the "$`D" end anchor added by compileRouteRegexp() with the root-or-below suffix.
+            $regex = substr($namespaceRegex, 0, -3) . '(?:/|$)`D';
         } else {
             // Otherwise, compile a human-readable route (with parameters) into a fully anchored regex.
-            // Example result: `^/users/(?P<id>\d+)$`
+            // Example result: `^/users/(?P<id>\d+)$`D
             $regex = RouteRegexCompiler::compileRouteRegexp($this->processedPath, $this->isDynamic);
         }
 

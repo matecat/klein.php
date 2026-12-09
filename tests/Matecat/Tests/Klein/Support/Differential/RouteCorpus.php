@@ -230,6 +230,8 @@ final class RouteCorpus
             strtoupper($uri),
             str_replace('/', '//', $uri),
             $uri . '%2Fx',
+            // A trailing newline: "$" in a route must not match before it.
+            $uri . "\n",
         ];
         if (count($segments) > 2) {
             $out[] = implode('/', array_slice($segments, 0, -1));
