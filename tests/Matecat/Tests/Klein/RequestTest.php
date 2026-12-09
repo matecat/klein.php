@@ -344,8 +344,6 @@ class RequestTest extends Klein\AbstractKleinTestCase
 
         // Make sure that multiple calls yield the same result
         $this->assertSame($request_one->id(), $request_one->id());
-        $this->assertSame($request_one->id(), $request_one->id());
-        $this->assertSame($request_two->id(), $request_two->id());
         $this->assertSame($request_two->id(), $request_two->id());
 
         // Make sure the ID's are unique to each request

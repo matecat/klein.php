@@ -263,12 +263,6 @@ class ServiceProviderTest extends Klein\AbstractKleinTestCase
             '<strong>huh</strong> <em>12</em> <strong>CD</strong>',
             ServiceProvider::markdown('**%s** *%d* **%X**', ['huh', '12', 205])
         );
-
-        // Test second array argument overrides other arguments
-        $this->assertSame(
-            '<strong>huh</strong> <em>12</em> <strong>CD</strong>',
-            ServiceProvider::markdown('**%s** *%d* **%X**', ['huh', '12', 205])
-        );
     }
 
     /**
