@@ -355,7 +355,7 @@ class Klein
             } else {
                 // Plain "require": the same route file may legitimately be mounted under
                 // several namespaces. "require_once" would silently skip every mount but the first.
-                require $routes;
+                require $routes; // NOSONAR php:S2003: plain "require" is intended (M8), see above
             }
         } finally {
             // Always restore the outer namespace, even when the route block throws;
