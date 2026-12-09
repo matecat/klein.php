@@ -176,6 +176,16 @@ jobs:
         with:
           name: coverage-report
 
+      # TEMPORARY: fingerprint of SONAR_TOKEN to debug a 403 (prints no secret). Remove after.
+      - name: Debug SONAR_TOKEN fingerprint
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          printf 'length=%s sha256_prefix=%s\n' "${#SONAR_TOKEN}" "$(printf '%s' "$SONAR_TOKEN" | sha256sum | cut -c1-8)"
+          if [[ "$SONAR_TOKEN" =~ [[:space:]] ]]; then echo 'token contains whitespace'; fi
+          curl -s -o /dev/null -w 'jres_with_token=%{http_code}\n' -H "Authorization: Bearer $SONAR_TOKEN" 'https://api.sonarcloud.io/analysis/jres?os=linux&arch=x86_64'
+          curl -s -o /dev/null -w 'jres_without_token=%{http_code}\n' 'https://api.sonarcloud.io/analysis/jres?os=linux&arch=x86_64'
+
       - name: SonarCloud Scan
         uses: SonarSource/sonarqube-scan-action@v8
         env:
