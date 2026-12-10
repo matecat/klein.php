@@ -89,8 +89,8 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 
 `Klein::dispatch()` → `filterMatchingRoutes()`:
 
-1. `RadixRouteIndex::findPossibleRoutesByPrefix($uri)`: yields the radix buckets, longest literal prefix first. The dispatcher keeps the **first bucket that holds a route whose path matches** ("path first, then method"); a bucket with no path match falls back to the shorter ones. `findPossibleRoutes()` (first bucket, no path check) is kept for `IndexInterface` but not used by dispatch.
-2. `RadixRouteIndex::getCatchAllRoute()`: routes with no indexable prefix (wildcards, custom regex, negated routes, namespaced `*`), always checked
+1. `findPossibleRoutesByPrefix($uri)` on the index. The default, `FilterRefineRouteIndex`, yields **one bucket** with every route whose path can match (one `preg_grep()`), so every route whose path and method match runs, in registration order. The deprecated `RadixRouteIndex` yields its buckets, longest literal prefix first, and the dispatcher keeps the **first bucket that holds a route whose path matches**; a bucket with no path match falls back to the shorter ones.
+2. `getCatchAllRoute()` on the index: wildcards, custom regex, negated routes, namespaced `*`; always checked
 3. Static routes use `===`; dynamic routes compile regex lazily via `Route::getCompiledRegex()` and `preg_match`
 4. Method checked only after the path matched (`matchesMethod()`, HEAD inherits GET handlers); a path match with another method gives 405 with `Allow`
 
@@ -99,7 +99,8 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 | Class | Role |
 |---|---|
 | `Klein` | Main router — `respond()` registers routes, `dispatch()` runs them |
-| `RadixRouteIndex` | Radix tree: indexes routes by longest literal prefix; DFS traversal at dispatch |
+| `FilterRefineRouteIndex` | Default index (4.0.0): stores route paths; one `preg_grep()` per dispatch keeps the candidates |
+| `RadixRouteIndex` | Deprecated in 4.0.0, kept for one release: radix tree by longest literal prefix |
 | `Route` | Immutable (`readonly` props): path, method, callback, flags (`$isDynamic`, `$isCustomRegex`, `$isNegated`) computed at construction |
 | `RouteRegexCompiler` | Static utility — compiles route path syntax to regex |
 | `AbstractRouteFactory` | Factory pattern for `Route` creation; `RouteFactory` adds namespace support |
@@ -107,7 +108,14 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 | `ServiceProvider` | DI container passed to route callbacks |
 | `Validator` | Chainable input validation |
 
-### Radix Tree Internals (`Tree/RadixRouteIndex.php`)
+### Route FRP Internals (`Tree/FilterRefineRouteIndex.php`)
+
+- **Registration**: same catch-all rule as `RadixRouteIndex`; every other route appends `namespace . originalPath` to `$paths` and the `Route` to `$filterable` (same keys)
+- **Dispatch**: key = first 12 URI segments + `/`, prepended to every path; one `preg_grep()` with the pattern for that depth (13 patterns, static cache) keeps routes whose segments equal the URI segment or are a plain param; routes it cannot read segment by segment are kept for the refine step
+- **Fallbacks**: a PCRE error or a key over 1024 bytes returns every filterable route
+- **Guard**: `PIECES` mirrors the `RouteRegexCompiler` syntax; `FilterRefineRouteIndexTest` witnesses and `DifferentialMatcherTest` must pass after any syntax change. Details: `docs/routing-architecture.md`, "Route FRP Algorithm"
+
+### Radix Tree Internals (`Tree/RadixRouteIndex.php`, deprecated)
 
 - **Registration**: extracts longest literal prefix before first dynamic token (`[`, `(`, `.`, `?`, `+`, `*`, `{`); pure-wildcard, custom-regex, negated (`!...`) and namespaced `*` routes go to catch-all bucket (always checked)
 - **Parent links**: routes stored under their prefix AND all ancestor prefixes (PHP array references), so `/api/v3/` routes reachable when URI matches `/api/v3/projects/42`

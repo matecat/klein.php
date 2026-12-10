@@ -11,11 +11,14 @@ The original `klein/klein.php` is abandoned. Matecat maintains its own fork with
 
 ---
 
-## The New Routing: Radix Tree Index
+## The New Routing: Route Indexes
 
 The original Klein (v1/v2) dispatched by **linear scan**: every request iterated through every registered route, compiling regex and testing each one. With ~365 routes in Matecat, that's expensive.
 
-The v3 fork introduces **`RadixRouteIndex`**, a radix-tree-based route index that prunes the search space before any regex compilation happens.
+The fork splits dispatch in two. A **route index** keeps the routes that can match the URI, before any route regex runs. `Klein::filterMatchingRoutes()` then tests those candidates. Two indexes implement `IndexInterface`:
+
+- **`FilterRefineRouteIndex`**, the default since 4.0.0. One `preg_grep()` over every route path keeps the candidates (see "Route FRP Algorithm" below). Every route whose path and method match runs, in registration order, as in the original klein.php.
+- **`RadixRouteIndex`**, the v3 radix tree. It is deprecated in 4.0.0 and kept for one release: `new Klein(radixRouteIndex: new RadixRouteIndex())`. It runs only the routes of the deepest bucket that holds a path match.
 
 ### Architecture
 
@@ -29,10 +32,13 @@ src/Klein/
 │   └── RouteRegexCompiler.php    ← Extracted regex compilation logic
 └── Tree/
     ├── IndexInterface.php        ← Interface: findPossibleRoutes(uri), addRoute(route)
-    └── RadixRouteIndex.php       ← Radix tree implementation
+    ├── FilterRefineRouteIndex.php ← Default index: one preg_grep over every route path
+    └── RadixRouteIndex.php       ← Radix tree implementation (deprecated in 4.0.0)
 ```
 
-### How `RadixRouteIndex` Works
+### How `RadixRouteIndex` Works (deprecated)
+
+This section describes the deprecated index. The default index is described in "Route FRP Algorithm".
 
 **Registration time** (`addRoute()`):
 
@@ -64,10 +70,11 @@ The dispatcher walks the buckets and stops at the **first bucket that holds a ro
 
 ```
 Request URI ─┐
-             ├─ RadixRouteIndex::findPossibleRoutesByPrefix(uri) ─ buckets, longest prefix first;
-             │                                                   keep the first one with a path match
+             ├─ index->findPossibleRoutesByPrefix(uri) ─ FilterRefineRouteIndex: one bucket, every candidate;
+             │                                           RadixRouteIndex: buckets, longest prefix first;
+             │                                           keep the first one with a path match
              │
-             ├─ RadixRouteIndex::getCatchAllRoute() ──────── catch-all routes (regex/wildcard)
+             ├─ index->getCatchAllRoute() ────────────── catch-all routes (regex/wildcard)
              │
              └─ For each candidate:
                   ├─ Static route? → direct string comparison (NO regex)
@@ -82,131 +89,96 @@ Request URI ─┐
 
 | Optimization | Where | Impact |
 |---|---|---|
-| **Radix tree prefix index** | `RadixRouteIndex` | Prunes routes from O(n) to O(subtree) per request |
+| **Route FRP filter** (default) | `FilterRefineRouteIndex` | One `preg_grep()` keeps the candidates; no route regex runs on the others |
+| **Radix tree prefix index** (deprecated) | `RadixRouteIndex` | Prunes routes from O(n) to O(subtree) per request |
 | **Static route fast-path** | `filterMatchingRoutes()` | Non-dynamic routes skip regex entirely, use `===` comparison |
 | **Lazy regex compilation** | `Route::getCompiledRegex()` | Regex only compiled on first match attempt, then cached |
-| **Hash-based route identity** | `Route::$hash` = `hrtime(true).spl_object_hash` | O(1) dedup in tree lookups |
-| **DFS vs array_walk_recursive** | `RadixRouteIndex` | Manual DFS for typical sizes (<130K), built-in walk for extreme sizes |
+| **Hash-based route identity** | `Route::$hash` = `hrtime(true).spl_object_hash` | O(1) dedup in tree lookups (`RadixRouteIndex`) |
+| **DFS vs array_walk_recursive** | `RadixRouteIndex` (deprecated) | Manual DFS for typical sizes (<130K), built-in walk for extreme sizes |
 | **Readonly properties** | `Route` | PHP 8.1+ immutability, prevents accidental mutation |
 | **`RouteRegexCompiler` extraction** | `RouteRegexCompiler` | Static utility class; regex logic separated from Route state |
 
 ---
 
-## Planned: Segment Radix Tree
+## Route FRP Algorithm
 
-> **Status: design, not implemented.** Nothing below exists in `src/` yet. The current index is the prefix tree described above.
+`Klein\Tree\FilterRefineRouteIndex` is the default index since 4.0.0. FRP stands for Filter-and-Refine Principle. A dispatch takes three steps:
 
-The current tree only narrows the candidates: every route in the chosen bucket still runs its regex. The segment tree matches the URI one path segment at a time, so most routes never run a regex.
+1. **Filter**: one `preg_grep()` over every route path keeps the routes whose path can match the URI.
+2. **Refine**: `Klein::filterMatchingRoutes()` tests those candidates with their own regex, as before.
+3. **Pick**: every route whose path and method match runs, in registration order.
 
-### Route segments
+The filter never drops a route whose path matches the URI. It may keep a route that does not match: the refine step drops it.
 
-At registration, a route path is split on `/` into segments. Each segment gets one of four kinds:
+### Registration
 
-| Kind | Example | How it is checked |
+`addRoute(Route $route)`:
+
+- Catch-all routes are tested on every dispatch, with the same rule as `RadixRouteIndex`: the path `*`, a custom regex, a namespaced `*`, and a negated route. `getCatchAllRoute()` returns them.
+- Every other route: `$route->namespace . $route->originalPath` goes into the list `$paths`, and the `Route` into the list `$filterable`. The two lists share their integer keys, in registration order.
+
+Registration does no other work: no tree, no regex.
+
+### Lookup
+
+`findPossibleRoutes(string $uri)`, for a URI that starts with `/`:
+
+1. Split the URI on `/`. The depth is the number of segments, at most 12. A URI with more than 12 segments uses the "12 and more" pattern.
+2. The key is the first segments joined by `/`, plus a final `/`. Example: `/api/v2/projects/7` gives depth 4 and key `api/v2/projects/7/`.
+3. If the key is longer than 1024 bytes, return every filterable route (see "Fallbacks").
+4. Put the key in front of every route path: `substr_replace($paths, $key, 0, 0)`. Example subject: `api/v2/projects/7//api/v2/projects/[:id_project]`.
+5. Run one `preg_grep()` with the pattern of that depth. The pattern captures the key segments as groups 1 to depth. Then it walks the route path one segment at a time: each route segment must equal the URI segment at the same position (a back-reference), or be a plain param such as `[i:id]` or `[:name]`.
+6. Return the filterable routes whose keys are in the result: the candidates, in registration order.
+
+There are 13 patterns, one per depth from 1 to 12, plus "12 and more". They are built on first use and kept in a static array. No pattern holds a URI value, so PHP's PCRE cache keeps them all. The class docblock of `FilterRefineRouteIndex` shows the full pattern for a 2-segment URI.
+
+A URI with no leading `/` is not a real request path. One fixed pattern handles it: a route made only of plain segments needs its leading `/`, so it is dropped; every other route is kept.
+
+`findPossibleRoutesByPrefix($uri)` yields the candidates as one bucket, or nothing when there are none. So `Klein::filterMatchingRoutes()` reads this index as it reads `RadixRouteIndex`: with one bucket, every route whose path matches is kept.
+
+### When the filter keeps a route without comparing it
+
+A pattern compares a route with the URI only while it can read the route one whole segment at a time. Otherwise it keeps the route, and the refine step decides. These are the rules, with a route that would be lost without each one. The routes are pinned in `FilterRefineRouteIndexTest` and in the fragile table of `DifferentialMatcherTest`.
+
+| Rule in the pattern | Route lost without it, on the URI |
+|---|---|
+| `[^|]*+\|`: a `|` can split the whole route regex | `/a/x/b|c?` on `/` |
+| `(?!/)`: the route has no leading `/` | `[*:r]` on `/`; `.b?` on `/` |
+| `loose`, "this segment is not plain" | `/a/[*:r]` on `/a/a`; `/a(/b)?` on `/a`; `/a/[:x].[:y]?` on `/a/a`; `/a/b?` on `/a/`; `/a/[i:x]-?[i:y]?-[:z]` on `/a/7--z`; `/a/[\d{2}:y]` on `/a/42` |
+| `loose`, next segment starts with `?` | `/a//?b` on `/a/b`; `/a/b/?` on `/a/b`; `/[:x]/?y` on `/x.y` |
+| `loose`, next segment starts with `*` | `/a/*b?` on `/a` |
+| `loose`, next segment starts with `{` | `/a/{0}b?` on `/a`; `/a/{0,1}b?` on `/a` |
+| `loose`, next segment starts with an optional token | `/a/[i:x]?` on `/a`; `/a/b/[:x]?-c` on `/a/b-c`; `/a/[a/b:n]?` on `/a` |
+| `token` accepts only the types `a`, `h`, `i`, `s` and the empty type | `/a/[*:r]` on `/a//`; `/a/[**:r]` on `/a//` |
+
+The walk step is atomic. When a URI segment is the text of a token (`[:a1]`), both branches of the step reach the same `/`, and retrying the other branch could only repeat the same walk. Without the atomic group, a URI made of 12 token texts costs 2^12 backtracking steps.
+
+The patterns mirror the route syntax of `RouteRegexCompiler`. A new token type or a new special character there must be added to the `PIECES` block of the class, or the filter may drop a route. The witnesses in `FilterRefineRouteIndexTest` and the strict differential test in `DifferentialMatcherTest` guard this: keep them in CI. Infection does not mutate the text of a pattern, so the mutation score says nothing about `PIECES`.
+
+### Fallbacks
+
+Both return every filterable route, so the refine step tests them all. That is the cost of an ordinary 404 with `RadixRouteIndex`, so neither adds an attack surface.
+
+- **PCRE limit.** With `pcre.jit=0` and a low `pcre.backtrack_limit`, `preg_grep()` stops at the first subject that hits the limit and returns a partial list with no warning. The class checks `preg_last_error()`.
+- **Long key.** The key is copied in front of every path, so the cost grows with the key length, not with the URI length. A URI of any length made of short segments stays cheap, because only the first 12 segments enter the key. The cap is 1024 bytes.
+
+### Cost and limits
+
+MateCat table, 362 routes, `tools/bench/matecat-timing.php`, median of 200 runs, us:
+
+| | `RadixRouteIndex` | `FilterRefineRouteIndex` |
 |---|---|---|
-| `Literal` | `users` | one segment, by `===` |
-| `Param` | `[i:id]`, `[:name]` | one whole segment, by the `MATCH_TYPES` class of its type, anchored to the segment |
-| `SegmentRegex` | `[i:jid]-?[i:split]?-[:password]`, `v[i:n]`, `[:id].json` | one segment, by a regex anchored to that segment |
-| `Tail` | `[*:path]`, `[**:x]`, a custom type such as `[\d{4}:year]` | by a regex, when the walk reaches its node |
+| register 362 routes | 678 to 723 | 508 to 524 |
+| dispatch a URI that hits a route | 110 to 137 | 134 to 151 |
+| dispatch a 404 | 458 to 530 | 126 to 148 |
+| register + dispatch, any of the 5 URIs | 788 to 1253 | 634 to 675 |
 
-A route with an optional part that contains `/` (`/users/?`, `/feed/[:format]?`, `/a/[i:x]?/[i:y]`) is not split. It keeps its full regex of today, stored as a `Tail` on the node of its literal prefix. Custom regex routes (`@...`), negated routes (`!...`), `*` and a namespaced `*` are not in the tree: they stay in the catch-all list and are checked as today.
+`tools/bench/scale.php`, register 10000 routes and dispatch 100, median ms: random routes 1875.0 against 99.7; every route under `/[:lang]` 4581.0 against 154.8.
 
-### Node layout
-
-Each node is a plain PHP array with up to five keys:
-
-| Key | Holds | How a URI segment is checked |
-|---|---|---|
-| `s` | literal children: `segment => node` | array key lookup |
-| `p` | param children: `[type, name, node]` | the `MATCH_TYPES` class of the type, anchored to the segment |
-| `r` | segment-regex children: `[regex, names, node]` | `preg_match` on the segment alone |
-| `t` | tail routes: `[regex, ordinal]` | `preg_match`, when the walk reaches this node |
-| `e` | routes that end at this node: `[ordinal, ...]` | none: the route is found |
-
-Routes are referenced by their registration ordinal, not by object. The `Route` objects stay in `Klein`.
-
-### Example
-
-Routes:
-
-```
-#1 /api/v3/jobs/[i:id]
-#2 /api/v3/jobs/[i:id]/[:password]
-#3 /api/v3/jobs/[:id]
-#4 /translate/[:p]/[:lang]/[i:jid]-?[i:split]?-[:password]
-#5 /files/[*:path]
-#6 /feed/[:format]?
-#7 /users
-```
-
-Tree:
-
-```
-root
-├─ s "api"
-│   └─ s "v3"
-│       └─ s "jobs"
-│           ├─ p [i:id] ............ e: [#1]
-│           │   └─ p [:password] ... e: [#2]
-│           └─ p [:id] ............. e: [#3]
-├─ s "translate"
-│   └─ p [:p]
-│       └─ p [:lang]
-│           └─ r "jid-split?-password" (regex of the segment alone) ... e: [#4]
-├─ s "files" ....................... t: [#5]
-├─ s "feed" ........................ t: [#6, today's full regex]
-└─ s "users" ....................... e: [#7]
-
-outside the tree, the catch-all list as today: @regex, !path, !@regex, *
-```
-
-The same tree, in part, as a PHP array (`''` is the type of `[:name]`):
-
-```php
-['s' => [
-    'users' => ['e' => [7]],
-    'files' => ['t' => [['`...`D', 5]]],
-    'api'   => ['s' => ['v3' => ['s' => ['jobs' => ['p' => [
-        ['i', 'id', ['e' => [1], 'p' => [['', 'password', ['e' => [2]]]]]],
-        ['',  'id', ['e' => [3]]],
-    ]]]]]],
-]]
-```
-
-### Search
-
-The URI is split on `/`. The matcher walks the tree depth first, with states `(node, segment index, params)`:
-
-1. From a node, follow every branch that accepts the current segment: the literal child, then every `p` child and every `r` child.
-2. At every node, test each `t` regex.
-3. When the URI is fully consumed, collect the routes in `e`.
-4. Do not stop at the first hit: klein runs every route that matches. The result is the matched ordinals with their params, sorted by ordinal (registration order).
-
-Walks on the example:
-
-| URI | Walk | Result |
-|---|---|---|
-| `/api/v3/jobs/42` | `api`, `v3`, `jobs` by key; `42` passes `[i:id]` and `[:id]` | #1 and #3 |
-| `/api/v3/jobs/abc` | `abc` fails `[i:id]`, passes `[:id]` | #3 |
-| `/api/v3/jobs/42/xyz` | from `[i:id]` down to `[:password]` | #2 |
-| `/translate/x/it/123-abc` | the segment regex gives `jid=123`, `password=abc`; `split` is absent, so no key | #4 |
-| `/files/a/b` | at `files`, the tail regex matches | #5, `path=a/b` |
-| `/nope` | no child `nope` at the root | none from the tree; only the catch-alls |
-
-After the walk, `Klein::filterMatchingRoutes()` works as today: method check, 405 with `Allow`, HEAD, and the catch-all list.
-
-### Cost
-
-No route regex runs on the `s` and `p` branches. The cost grows with the depth of the URI, not with the number of routes. It grows when one node has several `p` or `r` children that accept the same segment, as `[i:id]` and `[:id]` above.
-
-The tree holds only arrays, so it can be written to a PHP file with `var_export` and kept in opcache. At boot, a signature of the registered routes tells whether the cached tree is still valid.
-
-### Rollout
-
-1. A segment compiler turns a route path into its segments, or into a `Tail`. A differential test checks that the segments accept exactly the URIs that today's regex accepts.
-2. The tree and the matcher, behind an opt-in constructor argument, so both matchers can run side by side.
-3. The new tree becomes the default. Every route whose path and method match runs, in registration order, as in upstream klein: a documented breaking change.
-4. The old index stays for one release as `LegacyRadixRouteIndex`, deprecated, then it is removed.
+- The filter is linear in the number of routes: every dispatch copies and scans every path. At 10000 routes it is still far cheaper than the radix tree, because registration is cheap. In a long-lived worker that registers once and dispatches many times, a tree built once would win on dispatch alone. Klein under PHP-FPM registers on every request, which is the case measured here.
+- A dispatch that hits a route is up to about 35 us slower than with `RadixRouteIndex` at MateCat size (from 3 us faster to 34 us slower per URI, in the runs above). The request total is lower, because registration is about 150 to 200 us cheaper.
+- The long-key copy costs memory and time, and the URI is chosen by the client. A key near the 1024-byte cap adds about 1.25 KB per filterable route to each request: about 0.45 MB at MateCat (362 routes), about 12.5 MB and 5 ms at 10000 routes. An app with tens of thousands of routes should keep this in mind.
+- MateCat: with the routes of the klein fixture, four URIs change (see `CHANGELOG.md`, "Behavior changes"). They are covered by MateCat route changes already on MateCat `develop`, so the switch changes nothing there; a MateCat branch without those route changes still shows the four changes.
 
 ---
 
@@ -424,4 +396,4 @@ register(name, callback): void   // Lazy service registration
 
 ## Summary
 
-Matecat's Klein v3 fork replaces linear route scanning with a **radix tree prefix index** + **static route fast-path** + **lazy regex compilation**, bringing dispatch from O(all routes) down to O(subtree candidates). The `Tree/RadixRouteIndex` is the core of the new implementation: it indexes literal path prefixes at registration time and uses longest-prefix DFS lookup at dispatch time.
+Matecat's Klein fork replaces linear route scanning with a **route index** + **static route fast-path** + **lazy regex compilation**, so only the candidate routes run their regex. Since 4.0.0 the default index is `Tree/FilterRefineRouteIndex`: registration only stores the route paths, and one `preg_grep()` per dispatch keeps the routes whose path can match the URI. Every route whose path and method match then runs, in registration order. The v3 `Tree/RadixRouteIndex`, which indexes literal path prefixes and runs only the deepest bucket with a path match, is deprecated and kept for one release.
