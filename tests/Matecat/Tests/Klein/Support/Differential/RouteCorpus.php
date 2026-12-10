@@ -79,6 +79,15 @@ final class RouteCorpus
             ['', '/a/b/c/[i:id]'],
             ['', '/a/[:x]/c/d'],
             ['', '/[:lang]/about'],
+            // An optional part in the middle of the path.
+            ['', '/mid/[i:x]?/[i:y]'],
+            ['', '/mid/[:a]?/end'],
+            // Text after an optional "/" joins the segment before when the "/" is absent:
+            // "/glue/[i:x]?-y" matches "/glue-y", "/ab/?cd" matches "/abcd".
+            ['', '/glue/[i:x]?-y'],
+            ['', '/ab/?cd'],
+            // A run that holds a "?" is not escaped: its "." matches any char, "/" included.
+            ['', '/q.v/x-?'],
             ['', '@^/regex/(?<id>[0-9]+)$'],
             ['', '@/contains'],
             ['', '!/login'],
@@ -245,6 +254,9 @@ final class RouteCorpus
 
     /**
      * Splits a path into literal strings and tokens.
+     *
+     * Kept apart from RouteRegexCompiler::tokenize() on purpose: the corpus is an oracle for the
+     * code under test, so it must not share that code's parser.
      *
      * @return list<string|array{pre: string, type: string, name: string, opt: bool}>
      */
