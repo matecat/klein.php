@@ -69,44 +69,17 @@ class RouteRegexCompiler
             return '`^' . preg_quote($path, '`') . '$`D';
         }
 
-        $route = self::compileTokens(self::escapeLiterals($path));
-
-        return "`^$route$`D";
-    }
-
-    /**
-     * Escapes the literal runs of a dynamic path, the first step of compileRouteRegexp().
-     *
-     * A run is the text between the path start or a "]" and the next "[" or the path end. A run
-     * that holds a "?" is NOT escaped: its "?" makes the previous char optional, and its other
-     * chars (a ".", for example) keep their regex meaning.
-     *
-     * @internal Used by RouteSegmentCompiler, which must see the path exactly as the route regex.
-     * @throws RuntimeException If the path cannot be escaped
-     */
-    public static function escapeLiterals(string $path): string
-    {
         // Escape literal segments outside of [...] using a lightweight callback (no closures capturing scope)
-        return preg_replace_callback(
+        $route = preg_replace_callback(
             self::ROUTE_ESCAPE_REGEX,
             static function ($m) {
                 return preg_quote($m[0], '`');
             },
             $path
-        ) ?? throw new RuntimeException('Unexpected null value from preg_replace_callback');
-    }
+        );
 
-    /**
-     * Compiles the param tokens of an escaped path into regex groups, the second step of
-     * compileRouteRegexp(). The result has no delimiters and no anchors.
-     *
-     * @internal Used by RouteSegmentCompiler to build the regex of one segment.
-     * @throws RuntimeException If the tokens cannot be compiled
-     */
-    public static function compileTokens(string $escapedPath): string
-    {
         // Compile parameter blocks using string concatenation to avoid sprintf overhead
-        return preg_replace_callback(
+        $route = preg_replace_callback(
             self::ROUTE_COMPILE_REGEX,
             static function ($m) {
                 $pre = $m[1];
@@ -128,59 +101,10 @@ class RouteRegexCompiler
                     '))' .
                     ($optional ? '?' : '');
             },
-            $escapedPath
-        ) ?? throw new RuntimeException('Unexpected null value from preg_replace_callback');
-    }
+            $route ?? throw new RuntimeException('Unexpected null value from preg_replace_callback')
+        );
 
-    /**
-     * Splits a path into its literal runs and its param tokens, in order, with the same grammar
-     * as compileTokens(). A token keeps its prefix ("/", "." or "\.", or ""), its type, its name
-     * ("" when unnamed) and whether it is optional. Offsets are in bytes.
-     *
-     * @internal Used by RouteSegmentCompiler to split a segment into literals and tokens.
-     *
-     * @return list<string|array{pre: string, type: string, name: string, opt: bool}>
-     * @throws RuntimeException If the path cannot be tokenized
-     */
-    public static function tokenize(string $path): array
-    {
-        $found = preg_match_all(self::ROUTE_COMPILE_REGEX, $path, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
-        if ($found === false) {
-            throw new RuntimeException('Unexpected failure from preg_match_all');
-        }
-
-        $pieces = [];
-        $offset = 0;
-        foreach ($matches as $match) {
-            [$text, $start] = $match[0];
-            if ($start > $offset) {
-                $pieces[] = substr($path, $offset, $start - $offset);
-            }
-            $pieces[] = [
-                'pre' => $match[1][0],
-                'type' => $match[2][0],
-                // An unnamed token leaves group 3 unset: PCRE gives it as "" with offset -1.
-                'name' => $match[3][0],
-                'opt' => $match[4][0] === '?',
-            ];
-            $offset = $start + strlen($text);
-        }
-        if ($offset < strlen($path)) {
-            $pieces[] = substr($path, $offset);
-        }
-
-        return $pieces;
-    }
-
-    /**
-     * The regex class of a built-in param type ("i", "a", "h", "s", "*", "**" or ""), or null
-     * for a custom type.
-     *
-     * @internal Used by RouteSegmentCompiler; MATCH_TYPES stays protected for subclasses.
-     */
-    public static function matchType(string $type): ?string
-    {
-        return self::MATCH_TYPES[$type] ?? null;
+        return "`^$route$`D";
     }
 
     /**

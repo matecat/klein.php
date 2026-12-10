@@ -255,9 +255,6 @@ final class RouteCorpus
     /**
      * Splits a path into literal strings and tokens.
      *
-     * Kept apart from RouteRegexCompiler::tokenize() on purpose: the corpus is an oracle for the
-     * code under test, so it must not share that code's parser.
-     *
      * @return list<string|array{pre: string, type: string, name: string, opt: bool}>
      */
     private static function tokenize(string $path): array
