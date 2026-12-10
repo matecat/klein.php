@@ -22,9 +22,22 @@ use Throwable;
  * stops at the first bucket holding a route whose PATH matches. The HTTP method is checked only
  * after that choice. Before this rule, the first NON-EMPTY bucket was used even when none of its
  * routes matched the path, so an unrelated route could hide a valid one (false 404).
+ *
+ * This is the test of the deprecated RadixRouteIndex: every Klein here is built with it, so the
+ * bucket walk of Klein::filterMatchingRoutes() stays covered. The default index runs every route
+ * whose path matches (MultiMatchDispatchTest).
  */
 class RadixPrefixFallbackTest extends AbstractKleinTestCase
 {
+    /**
+     * @throws InvalidArgumentException
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->klein_app = new Klein(radixRouteIndex: new RadixRouteIndex());
+    }
+
     /**
      * @throws Throwable
      */
@@ -179,7 +192,7 @@ class RadixPrefixFallbackTest extends AbstractKleinTestCase
                 };
             }
         };
-        $this->klein_app = new Klein(routeFactory: $factory);
+        $this->klein_app = new Klein(routeFactory: $factory, radixRouteIndex: new RadixRouteIndex());
         $this->klein_app->respond('GET', '/a/b/c/[i:id]', function (): void {
             echo 'never';
         });

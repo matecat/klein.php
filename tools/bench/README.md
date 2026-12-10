@@ -22,10 +22,11 @@ php -d xdebug.mode=off tools/bench/scale.php
   data files feed the suites, and its `vendor/` provides the other routers. Only the classes of
   the other routers are loaded from there, never its copy of klein.
 - `KLEIN_INDEX` names the route index class to benchmark: `Klein\Tree\FilterRefineRouteIndex`,
-  or a class that extends `Klein\Tree\RadixRouteIndex`. Without it, klein uses its default index.
+  or a class that extends `Klein\Tree\RadixRouteIndex`. Without it, klein uses its
+  default index, `Klein\Tree\FilterRefineRouteIndex`.
 
 ```bash
-KLEIN_INDEX='Klein\Tree\FilterRefineRouteIndex' php -d xdebug.mode=off tools/bench/suites.php
+KLEIN_INDEX='Klein\Tree\RadixRouteIndex' php -d xdebug.mode=off tools/bench/suites.php
 ```
 
 ## Updating the MateCat fixture

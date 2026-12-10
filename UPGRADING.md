@@ -1,5 +1,62 @@
 # Klein Upgrade Guide
 
+## 3.x to 4.0.0
+
+### Behavior Changes
+
+The default route index is now `Klein\Tree\FilterRefineRouteIndex` (Route FRP Algorithm). Every
+route whose path and method match runs, in registration order, as in upstream klein. Before, only
+the routes of the deepest radix bucket with a path match ran.
+
+- With `GET /users/[:name]` and `GET /users/new`, `/users/new` ran only the second route; now it
+  runs both.
+- A guard registered with a shorter literal prefix now runs with the deeper routes: with
+  `GET /api/[*:rest]` and `GET /api/v1/[:what]`, `/api/v1/jobs` ran only the second route; now it
+  runs both.
+- A 405 can become a 200. With `GET /user/[:key]` and `PUT /user/metadata`, `GET /user/metadata`
+  answered 405 with `Allow: PUT`; now the first route runs. Where it stays a 405, `Allow` lists
+  the methods of every route whose path matches (`GET, PUT`), and so does an `OPTIONS` answer.
+- A static route no longer shields a param route that matches the same URI. If
+  `GET /files/secret` answers 403 while `GET /files/[:name]` serves files, both now run on
+  `/files/secret`.
+- A route whose path does not compile throws at dispatch on the URIs where the filter keeps it as
+  a candidate. Before, it threw on the URIs whose bucket walk reached its bucket.
+- `Klein` calls `findPossibleRoutesByPrefix()` on the default index and gets one bucket.
+  `findPossibleRoutes()` returns the same candidates, keyed by registration order.
+
+An app that relied on "the most specific route wins" must change the param route, in any
+registration order:
+
+- Make it narrower: a typed param such as `[i:id]`, or a custom regex that leaves out the static
+  segment, such as `@^/users/(?!new$)(?<name>[^/]+)$`.
+- Or let it step aside for the static value. `$klein` is the fifth argument of a route callback:
+
+```php
+$klein->respond('GET', '/users/[:name]', function ($request, $response, $service, $app, $klein) {
+    if ($request->param('name') === 'new') {
+        $klein->skipThis();
+    }
+    // ...
+});
+```
+
+Do not use `skipRemaining()` for this. It stops only the routes registered after the current one,
+and the route that calls it is not counted as a match, so a lone match answers 404.
+
+### Deprecations
+
+- `Klein\Tree\RadixRouteIndex` is deprecated and kept for one release. To get the old behavior
+  back:
+
+```php
+$klein = new Klein(radixRouteIndex: new \Klein\Tree\RadixRouteIndex());
+```
+
+  It runs only the routes of the deepest bucket with a path match: a guard registered with a
+  shorter literal prefix (`/admin/[*:rest]`) does not run when a deeper route (`/admin/users`)
+  matches. An app that relies on such guards must not switch back, or must move the guard into a
+  check that runs for every request.
+
 ## 3.1.0 to 3.2.0
 
 ### Behavior Changes

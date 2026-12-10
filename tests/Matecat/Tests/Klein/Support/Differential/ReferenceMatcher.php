@@ -19,8 +19,8 @@ use RuntimeException;
  * - a plain "*" route matches every URI.
  *
  * Params are the named (string-keyed) captures, raw (not URL-decoded), exactly as Klein records
- * them before dispatch() decodes them. The method is not checked: both the current index and
- * the new one check it after the path, so the path match is what they must agree on.
+ * them before dispatch() decodes them. The method is not checked: Klein checks it after the path
+ * with either index, so the path match is what they must agree on.
  *
  * This is the multi-match semantics of decision D6: a route index is correct when it returns
  * exactly these matches.

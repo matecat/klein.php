@@ -21,9 +21,10 @@ use RuntimeException;
 /**
  * Compares the route index of Klein with the reference matcher, which tests every route.
  *
- * The current index keeps only the routes of the longest radix bucket that holds a path match,
- * so it can return FEWER routes than the reference (case C of the radix plan; decision D6 makes
- * the new index return them all). These tests check what must already hold today:
+ * The default index, FilterRefineRouteIndex, must return exactly the reference matches, in
+ * registration order (decision D6). The deprecated RadixRouteIndex keeps only the routes of the
+ * longest radix bucket that holds a path match, so it can return FEWER routes than the reference
+ * (case C). For it these tests check a weaker rule:
  * - (a) every route Klein matches is a reference match (no false match);
  * - (b) Klein captures the same params as the reference for those routes;
  * - (c) Klein matches exactly the reference catch-all routes (custom regex, negated, "*");
@@ -64,9 +65,9 @@ final class DifferentialMatcherTest extends TestCase
      * @throws RuntimeException
      */
     #[DataProvider('tables')]
-    public function testTheIndexAgreesWithTheReference(array $table, int $seed): void
+    public function testTheDeprecatedIndexAgreesWithTheReference(array $table, int $seed): void
     {
-        [$klein, $routes] = self::register($table);
+        [$klein, $routes] = self::register($table, new RadixRouteIndex());
         $reference = new ReferenceMatcher($routes);
         $match = self::indexMatcher($klein, $routes);
 
@@ -105,7 +106,7 @@ final class DifferentialMatcherTest extends TestCase
     }
 
     /**
-     * The filter index finds every route the reference matches (no case C), with the same params,
+     * The default index finds every route the reference matches (no case C), with the same params,
      * in registration order.
      *
      * @param list<array{string, string}> $table
@@ -116,9 +117,9 @@ final class DifferentialMatcherTest extends TestCase
      * @throws RuntimeException
      */
     #[DataProvider('strictTables')]
-    public function testTheFilterIndexEqualsTheReference(array $table, array $uris): void
+    public function testTheDefaultIndexEqualsTheReference(array $table, array $uris): void
     {
-        [$klein, $routes] = self::register($table, new FilterRefineRouteIndex());
+        [$klein, $routes] = self::register($table);
         $reference = new ReferenceMatcher($routes);
         $match = self::matcherInDispatchOrder($klein, $routes);
 
@@ -152,13 +153,14 @@ final class DifferentialMatcherTest extends TestCase
 
     /**
      * Case C: "/users/new" is also a match of "/users/[:name]" and of the other "/users/"
-     * routes. The reference returns them all; the current index stops at the longest bucket.
+     * routes. The reference and the default index return them all; the deprecated RadixRouteIndex
+     * stops at the longest bucket.
      *
      * @throws InvalidArgumentException
      * @throws RoutePathCompilationException
      * @throws RuntimeException
      */
-    public function testTheReferenceReturnsEveryRouteWhosePathMatches(): void
+    public function testTheDefaultIndexReturnsEveryMatchAndTheDeprecatedOneOnlyTheLongestBucket(): void
     {
         $table = [
             ['', '/users/[:name]'],
@@ -168,11 +170,12 @@ final class DifferentialMatcherTest extends TestCase
             ['', '*'],
         ];
         [$klein, $routes] = self::register($table);
+        $expected = [0 => ['name' => 'new'], 1 => [], 2 => ['slug' => 'new'], 4 => []];
 
-        self::assertSame(
-            [0 => ['name' => 'new'], 1 => [], 2 => ['slug' => 'new'], 4 => []],
-            (new ReferenceMatcher($routes))->match('/users/new')
-        );
+        self::assertSame($expected, (new ReferenceMatcher($routes))->match('/users/new'));
+        self::assertSame($expected, self::indexMatcher($klein, $routes)('/users/new'));
+
+        [$klein, $routes] = self::register($table, new RadixRouteIndex());
         self::assertSame([1 => [], 4 => []], self::indexMatcher($klein, $routes)('/users/new'));
     }
 

@@ -7,7 +7,7 @@ namespace Matecat\Tests\Klein;
 use InvalidArgumentException;
 use JsonException;
 use Klein\Exceptions\LockedResponseException;
-use Klein\Tree\FilterRefineRouteIndex;
+use Klein\Tree\RadixRouteIndex;
 use Matecat\Tests\Klein\Support\MateCatRouteTable;
 use PHPUnit\Framework\TestCase;
 
@@ -71,17 +71,17 @@ class MateCatRouteTableTest extends TestCase
     }
 
     /**
-     * The filter index runs every route whose path and method match. With the default index, a
-     * route in a deeper radix bucket hides the others. Only the URIs where MateCat has such a
-     * collision dispatch differently.
+     * The default index runs every route whose path and method match. With the deprecated
+     * RadixRouteIndex, a route in a deeper radix bucket hides the others. Only the URIs where
+     * MateCat has such a collision dispatch differently.
      *
      * @throws InvalidArgumentException
      * @throws JsonException
      * @throws LockedResponseException
      */
-    public function testTheFilterIndexChangesOnlyTheCollisionUris(): void
+    public function testTheDeprecatedIndexDiffersOnlyOnTheCollisionUris(): void
     {
-        $dump = (new MateCatRouteTable())->dump(static fn() => new FilterRefineRouteIndex());
+        $dump = (new MateCatRouteTable())->dump(static fn() => new RadixRouteIndex());
         $expected = explode("\n", rtrim((string)file_get_contents(MateCatRouteTable::EXPECTED_DUMP_FILE)));
 
         $this->assertCount(count($expected), $dump);

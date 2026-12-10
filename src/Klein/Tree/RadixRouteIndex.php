@@ -17,6 +17,12 @@ namespace Klein\Tree;
 use Generator;
 use Klein\Routes\Route;
 
+/**
+ * @deprecated 4.0.0 Use FilterRefineRouteIndex, the default index. Kept for one release:
+ *             new Klein(radixRouteIndex: new RadixRouteIndex()). It runs only the routes of the
+ *             deepest bucket with a path match, so a guard registered with a shorter literal
+ *             prefix (/admin/[*:rest]) does not run when a deeper route (/admin/users) matches.
+ */
 class RadixRouteIndex implements IndexInterface
 {
     /**

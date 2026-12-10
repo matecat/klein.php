@@ -177,9 +177,9 @@ class Klein
     /**
      * Registration order (insertion sequence) of each route, keyed by
      * spl_object_hash(). Matched routes are dispatched in this order so that a
-     * catch-all respond() registered before concrete routes still runs first —
-     * the original klein.php behaviour. The radix index alone surfaces concrete
-     * (tree) routes before catch-alls, which would otherwise invert the order.
+     * catch-all respond() registered before concrete routes still runs first, as in
+     * the original klein.php. The index returns its candidates apart from the
+     * catch-all routes, which would otherwise invert the order.
      *
      * @var array<string, int>
      */
@@ -199,7 +199,8 @@ class Klein
      * @param App|null $app An object passed to each route callback, defaults to an App instance
      * @param RouteCollection|null $routes Collection object responsible for containing all route instances
      * @param AbstractRouteFactory|null $routeFactory A factory class responsible for creating Route instances
-     * @param FilterRefineRouteIndex|RadixRouteIndex|null $radixRouteIndex The route index, a RadixRouteIndex by default
+     * @param FilterRefineRouteIndex|RadixRouteIndex|null $radixRouteIndex The route index, by default a
+     *                                                                     FilterRefineRouteIndex
      * @throws InvalidArgumentException
      */
     public function __construct(
@@ -219,7 +220,7 @@ class Klein
         $this->httpErrorCallbacks = new SplStack();
         $this->afterFilterCallbacks = new SplQueue();
 
-        $this->radixRouteIndex = $radixRouteIndex ?: new RadixRouteIndex();
+        $this->radixRouteIndex = $radixRouteIndex ?: new FilterRefineRouteIndex();
     }
 
     /**
@@ -753,7 +754,7 @@ class Klein
 
     /**
      * Filters and returns the routes that match a given URI. This method combines
-     * routes derived from a radix-tree lookup and catch-all routes, applying
+     * the candidates of the route index and the catch-all routes, applying
      * regex matching to determine matches for the specified URI.
      *
      * @param string $uri The URI to be matched against the routes.
@@ -769,7 +770,7 @@ class Klein
     {
         /**
          * Applies the path rule to a route once its path was tested against the incoming $uri,
-         * for the radix-tree candidates and for the regex catch-all routes alike.
+         * for the index candidates and for the regex catch-all routes alike.
          *
          * Returns whether the route matches the PATH (whatever the method). Routes that match the
          * path with another method are kept: they feed the "405 Method Not Allowed" handling.
@@ -805,11 +806,11 @@ class Klein
             return true;
         };
 
-        // Keep the radix-tree candidates whose PATH matches the incoming $uri.
+        // Keep the index candidates whose PATH matches the incoming $uri.
         $treeFilter = function ($route) use ($uri, $acceptPathMatch) {
             // If the route is NOT dynamic (i.e., it has no parameter placeholders like [id]),
             // we consider it a valid/eligible match immediately without compiling a regex.
-            // Negated routes are never in the tree: the index stores them as catch-alls.
+            // Negated routes are never index candidates: the index stores them as catch-alls.
             if ($route->isDynamic) {
                 // Test the route's compiled regex against the URI and capture params if it matches.
                 // An optional group absent from the URI is captured as null, whatever its position.
@@ -824,13 +825,15 @@ class Klein
             return $acceptPathMatch($route, $matched, $params);
         };
 
-        // Walk the radix buckets from the longest literal prefix of the URI to the shortest,
-        // and stop at the first bucket that holds a route whose PATH matches. The method is
-        // checked only after that choice: a path match with another method still stops the
-        // walk and leads to a 405, instead of falling through to a route with a shorter prefix.
-        // A bucket whose routes all fail the path match no longer hides the shorter buckets.
-        // A shorter bucket also holds the routes of the longer ones (they are indexed under every
-        // ancestor prefix), and those already failed the path match: test each route only once.
+        // Walk the buckets of the index and stop at the first one that holds a route whose PATH
+        // matches. The default index, FilterRefineRouteIndex, yields one bucket with every
+        // candidate, so every route whose path matches is kept.
+        // The deprecated RadixRouteIndex yields one bucket per literal prefix of the URI, longest
+        // first. The method is checked only after the bucket is chosen: a path match with another
+        // method still stops the walk and leads to a 405, instead of falling through to a route
+        // with a shorter prefix. A shorter bucket also holds the routes of the longer ones (they
+        // are indexed under every ancestor prefix), and those already failed the path match: test
+        // each route only once.
         $routesByTree = [];
         $testedRoutes = [];
         foreach ($this->radixRouteIndex->findPossibleRoutesByPrefix($uri) as $candidates) {
@@ -852,7 +855,7 @@ class Klein
             function ($route) use ($uri, $requestMethod, &$matchedParams, $acceptPathMatch) {
                 if ($route->isCustomRegex || $route->isNamespaceCatchAll || $route->isNegated) {
                     // Test the route's compiled regex against the URI and capture params if it matches.
-                    // Same path rule as the tree routes: a plain route needs a match, a negated
+                    // Same path rule as the index candidates: a plain route needs a match, a negated
                     // ("!/path" or "!@regex") route needs a non-match.
                     $matched = (bool)preg_match($route->getCompiledRegex(), $uri, $params, PREG_UNMATCHED_AS_NULL);
 
@@ -869,13 +872,14 @@ class Klein
             }
         );
 
-        // Merge the two matched sets (the union operator dedupes routes present
-        // in both, preserving the spl_object_hash keys), then restore
-        // registration order: the radix index surfaces tree (concrete) routes
-        // before catch-all routes, but klein.php dispatches matched routes in
-        // the order they were registered — so a catch-all registered first runs
-        // first. Sort by the recorded insertion sequence; O(k log k) over the
-        // matched routes only, so radix pruning is preserved.
+        // Merge the two matched sets, then restore registration order. The index
+        // returns its candidates apart from the catch-all routes, so the merge puts
+        // the candidates first, but klein.php dispatches matched routes in the order
+        // they were registered: a catch-all registered first runs first. The keys
+        // never collide: a catch-all route is never an index candidate, and the
+        // candidates are keyed by registration ordinal (FilterRefineRouteIndex) or by
+        // Route::$hash (RadixRouteIndex), the catch-alls by Route::$hash. Sort by the
+        // recorded insertion sequence; O(k log k) over the matched routes only.
         $matched = $routesByTree + $catchAllRoutes;
 
         uasort(

@@ -524,8 +524,8 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
     /**
      * A catch-all registered BEFORE concrete routes must run first, matching
      * the original klein.php registration-order dispatch. Regression guard: the
-     * radix index surfaces concrete (tree) routes before catch-alls, which
-     * would invert the order and output 'BA' instead of 'AB'.
+     * index returns its candidates apart from the catch-alls, which would
+     * invert the order and output 'BA' instead of 'AB'.
      *
      * @throws InvalidArgumentException
      */
