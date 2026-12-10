@@ -18,7 +18,7 @@ use Throwable;
  *
  * Each test pins a behavior that the suite executed but did not assert, selected
  * because it affects routing, HTTP semantics, error handling, validation or
- * security. Mutants on error-message wording, pure optimizations (radix pruning,
+ * security. Mutants on error-message wording, pure optimizations (index pruning,
  * regex cache, compiler fast path), fluent "return $this" and functions that
  * cannot be observed from the CLI (header(), setcookie(), flush()) are out of scope.
  */

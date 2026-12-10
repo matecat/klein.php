@@ -74,6 +74,9 @@ choosing a router!
 
 These tests was run **2025-10-23 13:22:50** on PHP version: **8.4.13**
 
+These are past measurements. The Klein rows were measured with matecat/klein v3.2.0, whose route index was
+`RadixRouteIndex`; that index was removed in 4.0.0. Run `tools/bench/` (see `tools/bench/README.md`) for current numbers.
+
 
 
 ### Router Initialization Performance Test 

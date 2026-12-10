@@ -2,10 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Klein\Tree;
-
-use Generator;
-use Klein\Routes\Route;
+namespace Klein\Routes;
 
 /**
  * Route index of the Route FRP Algorithm (Filter-and-Refine Principle).
@@ -50,9 +47,10 @@ use Klein\Routes\Route;
  * special chars. A change to that syntax must change PIECES too; FilterRefineRouteIndexTest and
  * DifferentialMatcherTest compare the filter with the compiled route regex.
  *
- * Unlike RadixRouteIndex, the candidates are keyed by registration ordinal, not by route hash.
+ * Every route, candidate or catch-all, is keyed by its registration ordinal: Klein merges the two
+ * sets and restores registration order with ksort().
  */
-final class FilterRefineRouteIndex implements IndexInterface
+final class FilterRefineRouteIndex
 {
     /** Longer URIs: the first MAX_DEPTH segments filter, the rest is left to the route regex. */
     private const int MAX_DEPTH = 12;
@@ -80,39 +78,45 @@ final class FilterRefineRouteIndex implements IndexInterface
         )
         REGEX;
 
-    /** @var list<string> namespace . path of each route in $filterable */
+    /** @var array<int, string> namespace . path of each route in $filterable, same keys */
     private array $paths = [];
 
-    /** @var list<Route> the routes the filter compares with the URI, same keys as $paths */
+    /** @var array<int, Route> the routes the filter compares with the URI, by registration ordinal */
     private array $filterable = [];
 
-    /** @var array<string, Route> the routes tested on every dispatch, by route hash */
+    /** @var array<int, Route> the routes tested on every dispatch, by registration ordinal */
     private array $catchAllRoute = [];
+
+    /** The registration ordinal of the next route; it keys both $filterable and $catchAllRoute. */
+    private int $nextOrdinal = 0;
 
     /** @var array<int, string> pattern by depth; MAX_DEPTH + 1 for a URI longer than MAX_DEPTH segments */
     private static array $patterns = [];
 
     public function addRoute(Route $route): void
     {
-        // Same rule as RadixRouteIndex::addRoute(), whose literal prefix is empty only for the path "*".
+        $ordinal = $this->nextOrdinal++;
+
+        // The routes the filter does not cover: the path "*", a custom regex, a "*" inside a
+        // namespace and a negated route. Klein::filterMatchingRoutes() tests them on every dispatch.
         if (
             $route->path === Route::NULL_PATH_VALUE
             || $route->isCustomRegex
             || $route->isNamespaceCatchAll
             || $route->isNegated
         ) {
-            $this->catchAllRoute[$route->hash] = $route;
+            $this->catchAllRoute[$ordinal] = $route;
 
             return;
         }
 
-        $this->paths[] = $route->namespace . $route->originalPath;
-        $this->filterable[] = $route;
+        $this->paths[$ordinal] = $route->namespace . $route->originalPath;
+        $this->filterable[$ordinal] = $route;
     }
 
     /**
-     * @return array<string, Route> The routes the filter does not cover: "*", custom regex, negated
-     *                              routes and a "*" inside a namespace.
+     * @return array<int, Route> The routes the filter does not cover: "*", custom regex, negated
+     *                           routes and a "*" inside a namespace, keyed by registration ordinal.
      */
     public function getCatchAllRoute(): array
     {
@@ -151,20 +155,6 @@ final class FilterRefineRouteIndex implements IndexInterface
         }
 
         return array_intersect_key($this->filterable, $hits);
-    }
-
-    /**
-     * The candidates as one bucket, so Klein::filterMatchingRoutes() reads this index as it reads
-     * RadixRouteIndex.
-     *
-     * @return Generator<int, array<int, Route>>
-     */
-    public function findPossibleRoutesByPrefix(string $uri): Generator
-    {
-        $candidates = $this->findPossibleRoutes($uri);
-        if ($candidates !== []) {
-            yield $candidates;
-        }
     }
 
     /**

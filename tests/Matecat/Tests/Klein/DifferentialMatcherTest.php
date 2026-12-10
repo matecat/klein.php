@@ -10,8 +10,6 @@ use JsonException;
 use Klein\Exceptions\RoutePathCompilationException;
 use Klein\Klein;
 use Klein\Routes\Route;
-use Klein\Tree\FilterRefineRouteIndex;
-use Klein\Tree\RadixRouteIndex;
 use Matecat\Tests\Klein\Support\Differential\ReferenceMatcher;
 use Matecat\Tests\Klein\Support\Differential\RouteCorpus;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -21,20 +19,14 @@ use RuntimeException;
 /**
  * Compares the route index of Klein with the reference matcher, which tests every route.
  *
- * The default index, FilterRefineRouteIndex, must return exactly the reference matches, in
- * registration order (decision D6). The deprecated RadixRouteIndex keeps only the routes of the
- * longest radix bucket that holds a path match, so it can return FEWER routes than the reference
- * (case C). For it these tests check a weaker rule:
- * - (a) every route Klein matches is a reference match (no false match);
- * - (b) Klein captures the same params as the reference for those routes;
- * - (c) Klein matches exactly the reference catch-all routes (custom regex, negated, "*");
- * - (d) when the reference matches a route of the tree, Klein matches one too (no false 404).
+ * The index, FilterRefineRouteIndex, must return exactly the reference matches, in registration
+ * order (decision D6).
  *
  * The routes are registered with no method, so the method never filters a route out.
  */
 final class DifferentialMatcherTest extends TestCase
 {
-    /** At most this many violations are listed in a failure message. */
+    /** At most this many differences are listed in a failure message. */
     private const int MAX_REPORTED = 20;
 
     /** URIs no table generates: a pattern as URI, control chars, empty segments, no leading "/". */
@@ -58,38 +50,6 @@ final class DifferentialMatcherTest extends TestCase
     }
 
     /**
-     * @param list<array{string, string}> $table
-     *
-     * @throws InvalidArgumentException
-     * @throws RoutePathCompilationException
-     * @throws RuntimeException
-     */
-    #[DataProvider('tables')]
-    public function testTheDeprecatedIndexAgreesWithTheReference(array $table, int $seed): void
-    {
-        [$klein, $routes] = self::register($table, new RadixRouteIndex());
-        $reference = new ReferenceMatcher($routes);
-        $match = self::indexMatcher($klein, $routes);
-
-        $violations = [];
-        $uris = RouteCorpus::uris($table, $seed);
-        foreach ($uris as $uri) {
-            $expected = $reference->match($uri);
-            $actual = $match($uri);
-            foreach (self::violations($routes, $uri, $expected, $actual) as $violation) {
-                $violations[] = $violation;
-            }
-        }
-
-        self::assertNotSame([], $uris);
-        self::assertSame(
-            [],
-            array_slice($violations, 0, self::MAX_REPORTED),
-            sprintf('%d violations over %d URIs', count($violations), count($uris))
-        );
-    }
-
-    /**
      * The tables of tables(), each with its URIs, plus the fragile table. Every table also gets
      * EXTRA_URIS.
      *
@@ -106,7 +66,7 @@ final class DifferentialMatcherTest extends TestCase
     }
 
     /**
-     * The default index finds every route the reference matches (no case C), with the same params,
+     * The default index finds every route the reference matches, with the same params,
      * in registration order.
      *
      * @param list<array{string, string}> $table
@@ -152,15 +112,14 @@ final class DifferentialMatcherTest extends TestCase
     }
 
     /**
-     * Case C: "/users/new" is also a match of "/users/[:name]" and of the other "/users/"
-     * routes. The reference and the default index return them all; the deprecated RadixRouteIndex
-     * stops at the longest bucket.
+     * "/users/new" is also a match of "/users/[:name]" and of the other "/users/" routes. The
+     * reference and the index return them all.
      *
      * @throws InvalidArgumentException
      * @throws RoutePathCompilationException
      * @throws RuntimeException
      */
-    public function testTheDefaultIndexReturnsEveryMatchAndTheDeprecatedOneOnlyTheLongestBucket(): void
+    public function testTheDefaultIndexReturnsEveryMatch(): void
     {
         $table = [
             ['', '/users/[:name]'],
@@ -174,9 +133,6 @@ final class DifferentialMatcherTest extends TestCase
 
         self::assertSame($expected, (new ReferenceMatcher($routes))->match('/users/new'));
         self::assertSame($expected, self::indexMatcher($klein, $routes)('/users/new'));
-
-        [$klein, $routes] = self::register($table, new RadixRouteIndex());
-        self::assertSame([1 => [], 4 => []], self::indexMatcher($klein, $routes)('/users/new'));
     }
 
     /**
@@ -236,9 +192,9 @@ final class DifferentialMatcherTest extends TestCase
      *
      * @throws InvalidArgumentException
      */
-    private static function register(array $table, FilterRefineRouteIndex|RadixRouteIndex|null $index = null): array
+    private static function register(array $table): array
     {
-        $klein = new Klein(radixRouteIndex: $index);
+        $klein = new Klein();
         $routes = [];
         foreach ($table as [$namespace, $path]) {
             $register = static function (Klein $k) use ($path, &$routes): void {
@@ -312,71 +268,5 @@ final class DifferentialMatcherTest extends TestCase
 
             return $out;
         };
-    }
-
-    /**
-     * @param list<Route>                          $routes
-     * @param array<int, array<string, string>>    $expected
-     * @param array<int, array<string, string>>    $actual
-     *
-     * @return list<string>
-     */
-    private static function violations(array $routes, string $uri, array $expected, array $actual): array
-    {
-        $out = [];
-        $label = static fn(int $ordinal): string => sprintf(
-            '#%d %s%s',
-            $ordinal,
-            $routes[$ordinal]->namespace,
-            $routes[$ordinal]->originalPath
-        );
-
-        foreach ($actual as $ordinal => $params) {
-            if (!array_key_exists($ordinal, $expected)) {
-                $out[] = sprintf('(a) %s: %s matched, the reference does not', $uri, $label($ordinal));
-            } elseif ($params !== $expected[$ordinal]) {
-                $out[] = sprintf(
-                    '(b) %s: %s params %s, reference %s',
-                    $uri,
-                    $label($ordinal),
-                    json_encode($params),
-                    json_encode($expected[$ordinal])
-                );
-            }
-        }
-
-        $treeMatchExpected = false;
-        $treeMatchActual = false;
-        foreach ($expected as $ordinal => $params) {
-            if (!self::isCatchAll($routes[$ordinal])) {
-                $treeMatchExpected = true;
-                $treeMatchActual = $treeMatchActual || array_key_exists($ordinal, $actual);
-                continue;
-            }
-            if (!array_key_exists($ordinal, $actual)) {
-                $out[] = sprintf('(c) %s: catch-all %s missed', $uri, $label($ordinal));
-            }
-        }
-        foreach (array_keys($actual) as $ordinal) {
-            if (!self::isCatchAll($routes[$ordinal])) {
-                $treeMatchActual = true;
-            }
-        }
-        if ($treeMatchExpected && !$treeMatchActual) {
-            $out[] = sprintf('(d) %s: the reference matches a tree route, the index none', $uri);
-        }
-
-        return $out;
-    }
-
-    /**
-     * Whether the index keeps the route in its catch-all bucket, tested on every dispatch.
-     */
-    private static function isCatchAll(Route $route): bool
-    {
-        return $route->isCustomRegex
-            || $route->isNegated
-            || $route->isNamespaceCatchAll
-            || $route->originalPath === Route::NULL_PATH_VALUE;
     }
 }

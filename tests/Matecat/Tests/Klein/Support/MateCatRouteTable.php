@@ -10,8 +10,7 @@ use Klein\Exceptions\LockedResponseException;
 use Klein\Klein;
 use Klein\Request;
 use Klein\Response;
-use Klein\Tree\FilterRefineRouteIndex;
-use Klein\Tree\RadixRouteIndex;
+use Klein\Routes\FilterRefineRouteIndex;
 
 /**
  * Replays the MateCat route table from tests/fixtures/matecat/routes.json and dumps how every
@@ -59,14 +58,14 @@ final class MateCatRouteTable
     /**
      * Registers the MateCat routes on a new router, in their original order and namespaces.
      *
-     * @param (callable(): (FilterRefineRouteIndex|RadixRouteIndex))|null $indexFactory Builds the route index to test, or null for the default.
+     * @param FilterRefineRouteIndex|null $index The route index to test, or null for a new one.
      *
      * @throws InvalidArgumentException
      * @throws JsonException
      */
-    public function build(?callable $indexFactory = null): Klein
+    public function build(?FilterRefineRouteIndex $index = null): Klein
     {
-        $klein = $indexFactory === null ? new Klein() : new Klein(radixRouteIndex: $indexFactory());
+        $klein = new Klein(routeIndex: $index);
         $klein->onHttpError(static function (): void {
         });
         $klein->onError(function (Klein $k, string $message): void {
@@ -92,17 +91,15 @@ final class MateCatRouteTable
     /**
      * Dispatches every sample URI with every method and returns one line per dispatch.
      *
-     * @param (callable(): (FilterRefineRouteIndex|RadixRouteIndex))|null $indexFactory Builds the route index to test, or null for the default.
-     *
      * @return list<string>
      *
      * @throws InvalidArgumentException
      * @throws JsonException
      * @throws LockedResponseException
      */
-    public function dump(?callable $indexFactory = null): array
+    public function dump(): array
     {
-        $klein = $this->build($indexFactory);
+        $klein = $this->build();
         $lines = [];
         foreach ($this->sampleUris() as $uri) {
             foreach (self::METHODS as $method) {

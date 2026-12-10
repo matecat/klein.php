@@ -61,7 +61,7 @@ function buildRouter(string $router, array $tests): callable
 {
     switch ($router) {
         case 'klein':
-            $klein = benchNewKlein();
+            $klein = new Klein();
             foreach ($tests as $test) {
                 $klein->respond(
                     'GET',
@@ -165,10 +165,9 @@ for ($i = 0; $i < 15; $i++) {
 }
 usort($runs, static fn(array $a, array $b): int => ($a[0] + $a[1]) <=> ($b[0] + $b[1]));
 [$register, $dispatch] = $runs[7];
-$label = $router === 'klein' ? 'klein (' . benchIndexLabel() . ')' : $router;
 printf(
     "%-30s register+compile %7.2f ms | 1000 dispatches %7.2f ms (%.1f us each) | total %7.2f ms\n",
-    $label,
+    $router,
     $register,
     $dispatch,
     $dispatch,

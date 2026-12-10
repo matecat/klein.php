@@ -67,7 +67,7 @@ function runScaleOnce(array $routes): float
 {
     gc_collect_cycles();
     $start = hrtime(true);
-    $klein = benchNewKlein();
+    $klein = new Klein();
     $request = Request::createFromGlobals();
     foreach ($routes as $route) {
         $klein->respond('GET', $route['register'], static fn(Request $r): string => $r->one . $r->two);
@@ -85,7 +85,6 @@ function runScaleOnce(array $routes): float
     return (hrtime(true) - $start) / 1e6;
 }
 
-echo benchIndexLabel(), "\n";
 foreach (['10k random' => false, '10k all under /[:lang]' => true] as $label => $langPrefix) {
     $routes = generateRoutes(10000, 42, $langPrefix);
     $times = [];

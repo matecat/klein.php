@@ -23,7 +23,7 @@ function runSuiteOnce(array $routes, array $dispatch): float
 {
     gc_collect_cycles();
     $start = hrtime(true);
-    $klein = benchNewKlein();
+    $klein = new Klein();
     $request = Request::createFromGlobals();
     foreach ($routes as $route) {
         $klein->respond('GET', $route['register'], static fn(Request $r): string => $r->one . $r->two);
@@ -54,7 +54,6 @@ $pickers = [
     8 => static fn(array $t): array => $t,
 ];
 
-echo benchIndexLabel(), "\n";
 foreach ($pickers as $suite => $pick) {
     $routes = benchLoadSuite($suite, ['[:one]', '[:two]', '[:three]']);
     $dispatch = $pick($routes);

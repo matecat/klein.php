@@ -2,15 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Matecat\Tests\Klein\Tree;
+namespace Matecat\Tests\Klein;
 
 use InvalidArgumentException;
 use JsonException;
 use Klein\Exceptions\RoutePathCompilationException;
 use Klein\Klein;
 use Klein\Routes\Route;
-use Klein\Tree\FilterRefineRouteIndex;
-use Klein\Tree\RadixRouteIndex;
+use Klein\Routes\FilterRefineRouteIndex;
 use Matecat\Tests\Klein\Support\Differential\ReferenceMatcher;
 use Matecat\Tests\Klein\Support\MateCatRouteTable;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -26,28 +25,25 @@ final class FilterRefineRouteIndexTest extends TestCase
     /**
      * @throws InvalidArgumentException
      */
-    public function testTheCatchAllRuleIsTheRadixIndexRule(): void
+    public function testTheCatchAllRule(): void
     {
         $index = new FilterRefineRouteIndex();
-        $radix = new RadixRouteIndex();
-        foreach ([$index, $radix] as $target) {
-            $klein = new Klein(radixRouteIndex: $target);
-            foreach (['*', '/*', '@^/re/\d+$', '!/login', '/plain'] as $path) {
-                $klein->respond(null, $path, static fn() => null);
-            }
-            $klein->with('/ns', static function (Klein $k): void {
-                $k->respond(null, '*', static fn() => null);
-                $k->respond(null, '/in', static fn() => null);
-            });
+        $klein = new Klein(routeIndex: $index);
+        foreach (['*', '/*', '@^/re/\d+$', '!/login', '/plain'] as $path) {
+            $klein->respond(null, $path, static fn() => null);
         }
+        $klein->with('/ns', static function (Klein $k): void {
+            $k->respond(null, '*', static fn() => null);
+            $k->respond(null, '/in', static fn() => null);
+        });
 
         $catchAll = $index->getCatchAllRoute();
         $this->assertSame(['*', '/*', '@^/re/\d+$', '!/login', '/ns*'], self::fullPaths($catchAll));
-        $this->assertSame(self::fullPaths($radix->getCatchAllRoute()), self::fullPaths($catchAll));
-        foreach ($catchAll as $hash => $route) {
-            $this->assertSame($route->hash, $hash);
-        }
-        $this->assertSame(['/ns/in'], self::fullPaths($index->findPossibleRoutes('/ns/in')));
+        // One registration ordinal keys both sets: "/plain" is 4, "/ns/in" is 6.
+        $this->assertSame([0, 1, 2, 3, 5], array_keys($catchAll));
+        $candidates = $index->findPossibleRoutes('/ns/in');
+        $this->assertSame(['/ns/in'], self::fullPaths($candidates));
+        $this->assertSame([6], array_keys($candidates));
     }
 
     public function testAnEmptyIndexHasNoCandidates(): void
@@ -55,22 +51,17 @@ final class FilterRefineRouteIndexTest extends TestCase
         $index = new FilterRefineRouteIndex();
 
         $this->assertSame([], $index->findPossibleRoutes('/x'));
-        $this->assertSame([], iterator_to_array($index->findPossibleRoutesByPrefix('/x')));
     }
 
     /**
      * @throws InvalidArgumentException
      */
-    public function testTheCandidatesComeAsOneBucket(): void
+    public function testTheCandidatesComeInRegistrationOrder(): void
     {
         $index = self::index(['/a/b', '/a/[i:id]', '/x/y', '/a/[*:rest]']);
 
-        $buckets = iterator_to_array($index->findPossibleRoutesByPrefix('/a/b'));
-        $this->assertCount(1, $buckets);
-        $this->assertSame($index->findPossibleRoutes('/a/b'), $buckets[0]);
-        $this->assertSame(['/a/b', '/a/[i:id]', '/a/[*:rest]'], self::fullPaths($buckets[0]));
-
-        $this->assertSame([], iterator_to_array($index->findPossibleRoutesByPrefix('/nope')));
+        $this->assertSame(['/a/b', '/a/[i:id]', '/a/[*:rest]'], self::fullPaths($index->findPossibleRoutes('/a/b')));
+        $this->assertSame([], $index->findPossibleRoutes('/nope'));
     }
 
     /**
@@ -195,7 +186,7 @@ final class FilterRefineRouteIndexTest extends TestCase
     public function testTheFilterKeepsFewMateCatRoutes(string $uri, int $most): void
     {
         $index = new FilterRefineRouteIndex();
-        (new MateCatRouteTable())->build(static fn() => $index);
+        (new MateCatRouteTable())->build($index);
 
         $this->assertCount(2, $index->getCatchAllRoute());
         $this->assertLessThanOrEqual($most, count($index->findPossibleRoutes($uri)));
@@ -281,7 +272,7 @@ final class FilterRefineRouteIndexTest extends TestCase
     private static function index(array $paths): FilterRefineRouteIndex
     {
         $index = new FilterRefineRouteIndex();
-        $klein = new Klein(radixRouteIndex: $index);
+        $klein = new Klein(routeIndex: $index);
         foreach ($paths as $path) {
             $klein->respond(null, $path, static fn() => null);
         }

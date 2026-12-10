@@ -30,7 +30,7 @@ $dispatch = [];
 for ($i = 0; $i < 200; $i++) {
     foreach ($uris as $uri) {
         $start = hrtime(true);
-        $klein = benchNewKlein();
+        $klein = new Klein();
         $klein->onHttpError(static function (): void {
         });
         foreach ($routes as $route) {
@@ -54,7 +54,7 @@ for ($i = 0; $i < 200; $i++) {
     }
 }
 
-printf("%s: register %d routes: median %.0f us\n", benchIndexLabel(), count($routes), benchMedian($register));
+printf("register %d routes: median %.0f us\n", count($routes), benchMedian($register));
 foreach ($dispatch as $uri => $times) {
     printf("  dispatch %-46s median %.0f us\n", $uri, benchMedian($times));
 }

@@ -6,7 +6,6 @@
  * Environment:
  * - ROUTER_BENCH_DIR: a checkout of https://github.com/follestad/php-router-benchmark with its
  *   vendor/ installed. Needed for the suite data and for the competitor routers.
- * - KLEIN_INDEX: the class name of the route index to benchmark (default: Klein's own default).
  *
  * Run every script with Xdebug off: php -d xdebug.mode=off tools/bench/<script>.php
  */
@@ -14,10 +13,6 @@
 declare(strict_types=1);
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
-
-use Klein\Klein;
-use Klein\Tree\FilterRefineRouteIndex;
-use Klein\Tree\RadixRouteIndex;
 
 // xdebug_info('mode') lists the active modes; it is empty when Xdebug is off. ini_get() is not
 // reliable here: it gives "" for -d xdebug.mode=off, and ignores the XDEBUG_MODE variable.
@@ -37,40 +32,6 @@ function benchDataDir(): string
     }
 
     return rtrim($dir, '/');
-}
-
-/**
- * A new router with the index named by KLEIN_INDEX, or the default index.
- */
-function benchNewKlein(): Klein
-{
-    $class = getenv('KLEIN_INDEX');
-    if ($class === false || $class === '') {
-        return new Klein();
-    }
-    if (
-        !class_exists($class)
-        || (!is_a($class, RadixRouteIndex::class, true) && !is_a($class, FilterRefineRouteIndex::class, true))
-    ) {
-        fwrite(
-            STDERR,
-            'KLEIN_INDEX must name ' . FilterRefineRouteIndex::class . ' or a class that extends '
-            . RadixRouteIndex::class . ".\n"
-        );
-        exit(1);
-    }
-
-    return new Klein(radixRouteIndex: new $class());
-}
-
-/**
- * The label of the index under test, for the output.
- */
-function benchIndexLabel(): string
-{
-    $class = getenv('KLEIN_INDEX');
-
-    return $class === false || $class === '' ? 'default index' : $class;
 }
 
 /**

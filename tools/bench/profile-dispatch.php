@@ -15,7 +15,7 @@ use Klein\Klein;
 use Klein\Request;
 
 $routes = benchLoadSuite(8, ['[:one]', '[:two]']);
-$klein = benchNewKlein();
+$klein = new Klein();
 
 $start = hrtime(true);
 foreach ($routes as $route) {
@@ -48,9 +48,8 @@ foreach ($routes as $route) {
 $dispatchTime = (hrtime(true) - $start) / 1e6;
 
 printf(
-    "%s: register 1000: %.2f ms | 1000 dispatches: %.2f ms, of which lookup %.2f ms (%.0f%%)"
+    "register 1000: %.2f ms | 1000 dispatches: %.2f ms, of which lookup %.2f ms (%.0f%%)"
     . " | per dispatch %.1f us, lookup %.1f us\n",
-    benchIndexLabel(),
     $register,
     $dispatchTime,
     $lookupTime,

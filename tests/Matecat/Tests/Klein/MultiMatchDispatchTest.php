@@ -9,9 +9,9 @@ use Matecat\Tests\Klein\Mocks\MockRequestFactory;
 use Throwable;
 
 /**
- * The default index (FilterRefineRouteIndex): every route whose path and method match runs, in
- * registration order, as in upstream klein. A route with a longer literal prefix no longer hides
- * the others. RadixPrefixFallbackTest keeps the rules of the deprecated RadixRouteIndex.
+ * The route index (FilterRefineRouteIndex): every route whose path and method match runs, in
+ * registration order, as in upstream klein. A route with a longer literal prefix does not hide
+ * the others.
  */
 class MultiMatchDispatchTest extends AbstractKleinTestCase
 {
