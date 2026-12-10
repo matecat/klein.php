@@ -29,7 +29,8 @@ src/Klein/
 │   └── RouteRegexCompiler.php    ← Extracted regex compilation logic
 └── Tree/
     ├── IndexInterface.php        ← Interface: findPossibleRoutes(uri), addRoute(route)
-    └── RadixRouteIndex.php       ← Radix tree implementation
+    ├── RadixRouteIndex.php       ← Radix tree implementation (default in 3.x, deprecated in 3.4.0)
+    └── FilterRefineRouteIndex.php ← Route FRP index (opt-in in 3.x, default in 4.0.0)
 ```
 
 ### How `RadixRouteIndex` Works
@@ -59,6 +60,16 @@ The dispatcher walks the buckets and stops at the **first bucket that holds a ro
 - When no bucket holds a path match, the walk ends at `/` and only catch-all routes can still match.
 
 `findPossibleRoutes(uri)` (from `IndexInterface`) returns the first yielded bucket without any path check; the dispatcher does not use it.
+
+### `FilterRefineRouteIndex` (opt-in)
+
+Since 3.4.0 `RadixRouteIndex` is deprecated; 4.0.0 removes it and makes
+`FilterRefineRouteIndex` the default. Select it in 3.x with
+`new Klein(radixRouteIndex: new FilterRefineRouteIndex())`. One `preg_grep()` over the route
+paths keeps the routes whose path can match the URI, then each one is tested with its regex, so
+every route whose path and method match runs, in registration order. With `RadixRouteIndex` only
+the routes of the deepest bucket with a path match run, so a guard with a shorter literal prefix
+(`/admin/[*:rest]`) does not run when `/admin/users` matches. `UPGRADING.md` lists the differences.
 
 ### The Dispatch Pipeline (`Klein::dispatch()` → `filterMatchingRoutes()`)
 

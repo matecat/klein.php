@@ -305,8 +305,10 @@ class Route
      * @param string $uri The URI that matches the route.
      * @return static Returns the current instance for method chaining.
      *
-     * @deprecated Klein::dispatch() keeps match state per dispatch and no longer reads it from
-     *             the Route. State stored here is never reset and is shared by every dispatch.
+     * @deprecated 3.4.0 Removed in 4.0.0. Klein::dispatch() keeps match state per dispatch and no
+     *             longer sets or reads it on the Route, so after a dispatch the getters return false
+     *             and [] unless the caller set the state. State stored here is never reset and is
+     *             shared by every dispatch.
      */
     public function setRouteMatchedAgainstUri(array $regexMatchingParams, string $uri): static
     {
@@ -324,8 +326,10 @@ class Route
     /**
      * @return string[]
      *
-     * @deprecated Klein::dispatch() keeps match state per dispatch and no longer reads it from
-     *             the Route. State stored here is never reset and is shared by every dispatch.
+     * @deprecated 3.4.0 Removed in 4.0.0. Klein::dispatch() keeps match state per dispatch and no
+     *             longer sets or reads it on the Route, so after a dispatch the getters return false
+     *             and [] unless the caller set the state. State stored here is never reset and is
+     *             shared by every dispatch.
      */
     public function getRegexMatchingParams(string $uri): array
     {
@@ -341,8 +345,10 @@ class Route
      * @param string $uri
      * @return bool
      *
-     * @deprecated Klein::dispatch() keeps match state per dispatch and no longer reads it from
-     *             the Route. State stored here is never reset and is shared by every dispatch.
+     * @deprecated 3.4.0 Removed in 4.0.0. Klein::dispatch() keeps match state per dispatch and no
+     *             longer sets or reads it on the Route, so after a dispatch the getters return false
+     *             and [] unless the caller set the state. State stored here is never reset and is
+     *             shared by every dispatch.
      */
     public function routeMatchedAgainstUri(string $uri): bool
     {

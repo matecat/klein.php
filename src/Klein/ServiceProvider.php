@@ -237,18 +237,12 @@ class ServiceProvider
                 $decodedUrl = html_entity_decode($url, ENT_QUOTES, 'UTF-8');
 
                 // Block dangerous URL schemes
-                if (preg_match('/^\s*(javascript|data|vbscript)\s*:/i', $decodedUrl)) {
+                if (self::isUnsafeLinkUrl($decodedUrl)) {
                     return $text;
                 }
 
                 // Only allow safe URL characters — reject URLs with quotes, spaces, or angle brackets
                 if (preg_match('/["\'<>\s]/', $decodedUrl)) {
-                    return $text;
-                }
-
-                // Reject C0 control characters and DEL anywhere in the URL. Browsers strip them
-                // (e.g. "\x01javascript:"), which would let a dangerous scheme slip past the check above.
-                if (preg_match('/[\x00-\x1F\x7F]/', $decodedUrl)) {
                     return $text;
                 }
 
@@ -269,9 +263,30 @@ class ServiceProvider
         // 5. Substitute args via vsprintf
         if (!empty($args)) {
             $str = vsprintf($str, $args);
+
+            // 6. An arg can become a link URL ("[x](%s)"), after step 3 checked it. Check the links again
+            //    and keep only the text of an unsafe one.
+            $str = preg_replace_callback(
+                '~<a href="([^"]*+)" rel="noopener noreferrer">(.*?)</a>~s',
+                static fn(array $matches): string => self::isUnsafeLinkUrl(
+                    html_entity_decode($matches[1], ENT_QUOTES, 'UTF-8')
+                ) ? $matches[2] : $matches[0],
+                $str
+            ) ?? $str;
         }
 
         return $str;
+    }
+
+    /**
+     * A dangerous scheme (javascript:, data:, vbscript:), or a C0 control character or DEL anywhere in
+     * the URL. Browsers strip those characters (e.g. "\x01javascript:"), which would let a dangerous
+     * scheme slip past the scheme check.
+     */
+    private static function isUnsafeLinkUrl(string $url): bool
+    {
+        return preg_match('/^\s*(javascript|data|vbscript)\s*:/i', $url) === 1
+            || preg_match('/[\x00-\x1F\x7F]/', $url) === 1;
     }
 
     /**

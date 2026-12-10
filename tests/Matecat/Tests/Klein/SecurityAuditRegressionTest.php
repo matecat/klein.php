@@ -134,6 +134,38 @@ class SecurityAuditRegressionTest extends AbstractKleinTestCase
         );
     }
 
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function unsafeArgUrlProvider(): array
+    {
+        return [
+            'javascript' => ['javascript:alert(1)'],
+            'upper case' => ['JAVASCRIPT:alert(1)'],
+            'leading space data' => [' data:text/html,hi'],
+            'vbscript' => ['vbscript:msgbox(1)'],
+            'leading SOH' => ["\x01javascript:alert(1)"],
+            'embedded DEL' => ["java\x7Fscript:alert(1)"],
+        ];
+    }
+
+    /**
+     * M17 (partial, 3.x): an arg substituted into a link URL is checked after vsprintf() as well.
+     */
+    #[DataProvider('unsafeArgUrlProvider')]
+    public function testMarkdownBlocksDangerousSchemesFromArgs(string $url): void
+    {
+        $this->assertSame('click', ServiceProvider::markdown('[click](%s)', [$url]));
+    }
+
+    public function testMarkdownStillRendersSafeLinksFromArgs(): void
+    {
+        $this->assertSame(
+            'Go <a href="https://example.com/a" rel="noopener noreferrer">&lt;b&gt;</a> now',
+            ServiceProvider::markdown('Go [%1$s](%2$s) now', ['<b>', 'https://example.com/a'])
+        );
+    }
+
     // ---------------------------------------------------------------
     // H3: JSONP prefix must be a JavaScript identifier path
     // ---------------------------------------------------------------

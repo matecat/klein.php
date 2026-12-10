@@ -5,8 +5,42 @@
 ### Deprecations
 
 `Klein\Tree\RadixRouteIndex` is deprecated. It stays the default index in 3.x and is removed in
-4.0.0, where the default is `Klein\Tree\FilterRefineRouteIndex` (Route FRP Algorithm). Nothing
-changes for an app that upgrades to 3.4.0.
+4.0.0, where the default is `Klein\Tree\FilterRefineRouteIndex` (Route FRP Algorithm). The default
+index and the dispatch order do not change in 3.4.0.
+
+`Route::setRouteMatchedAgainstUri()`, `Route::routeMatchedAgainstUri()` and
+`Route::getRegexMatchingParams()` are deprecated. The dispatcher no longer sets them: after a
+dispatch they return `false` and `[]`, unless the caller sets the state itself.
+
+### Behavior changes
+
+Some security and bug fixes change what valid input does. Check these before you upgrade;
+`CHANGELOG.md` gives the details.
+
+- `Response::json()` throws `InvalidArgumentException` when the JSON-P prefix is not an identifier
+  path such as `cb` or `app.handlers.cb`: the empty string, `cb[0]` and `window["cb"]` included (H3).
+- A `*` route inside `with()` now runs on the namespace root and every path below it; before, it
+  never ran (H5).
+- `with()` loads a route file with `require`: a file mounted twice registers its routes twice,
+  and a file that declares a function or a class fails with "Cannot redeclare" on its second
+  load, also when the app already required it (M8).
+- An invalid custom regex route such as `@/foo(` makes every dispatch throw
+  `RoutePathCompilationException`; before, it raised a PHP warning and never matched (M10).
+- Plain negated routes such as `!/login` are checked on every URI, as catch-all routes.
+- A URI that answered 404 because a route with a deeper literal prefix hid a valid route now
+  reaches that route: 200, or 405 when it has another method.
+- A path with a NUL byte, raw or as `%00`, answers 400 before any route runs (L19).
+- HEAD with `DISPATCH_CAPTURE_AND_RETURN` returns `''` (L27).
+- `Response::file()` builds a new `Content-Disposition` for a non-ASCII or quoted name (M13),
+  `HTTPS=off` is no longer secure (M16), and `Request::id()` values are no longer time-ordered
+  (L20).
+- A `RadixRouteIndex` subclass that overrides `findPossibleRoutes()` no longer changes dispatch;
+  override `findPossibleRoutesByPrefix()` instead.
+
+Some audit fixes change valid behavior too much for a minor release and come with 4.0.0 only:
+M14, M15, M17 (in part), L21, L22, L26, L28, L29 and L31. `CHANGELOG.md`, "Not fixed in 3.x",
+lists them with a mitigation. In short: do not pass request data into a `markdown()` link
+template, and do not trust `_method` or a cookie that has the name of a GET or POST param.
 
 ### Preparing for 4.0.0
 
@@ -51,6 +85,10 @@ $klein->respond('GET', '/users/[:name]', function ($request, $response, $service
 
 Do not use `skipRemaining()` for this. It stops only the routes registered after the current one,
 and the route that calls it is not counted as a match, so a lone match answers 404.
+
+The opt-in index previews only which routes run. The rest of 4.0.0 comes with 4.0.0: `$` in a
+route regex no longer matches before a final `"\n"`, an absent optional param sets no named
+param, and the fixes listed under "Not fixed in 3.x" in `CHANGELOG.md`.
 
 ## 3.1.0 to 3.2.0
 

@@ -1,7 +1,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # CI: static analysis + unit tests for klein.php
 #
-# Runs on every push to master and on every pull request.
+# Runs on every push to master or a release branch, and on pull requests into them.
 # PHP is provisioned via shivammathur/setup-php.
 #
 # SonarCloud analysis runs as a separate job after tests complete.
@@ -11,9 +11,9 @@ name: Tests
 
 on:
   push:
-    branches: [ master ]
+    branches: [ master, 'release/**' ]
   pull_request:
-    branches: [ master ]
+    branches: [ master, 'release/**' ]
 
 permissions:
   contents: read

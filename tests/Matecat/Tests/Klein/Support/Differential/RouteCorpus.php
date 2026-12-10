@@ -79,6 +79,15 @@ final class RouteCorpus
             ['', '/a/b/c/[i:id]'],
             ['', '/a/[:x]/c/d'],
             ['', '/[:lang]/about'],
+            // An optional part in the middle of the path.
+            ['', '/mid/[i:x]?/[i:y]'],
+            ['', '/mid/[:a]?/end'],
+            // Text after an optional "/" joins the segment before when the "/" is absent:
+            // "/glue/[i:x]?-y" matches "/glue-y", "/ab/?cd" matches "/abcd".
+            ['', '/glue/[i:x]?-y'],
+            ['', '/ab/?cd'],
+            // A run that holds a "?" is not escaped: its "." matches any char, "/" included.
+            ['', '/q.v/x-?'],
             ['', '@^/regex/(?<id>[0-9]+)$'],
             ['', '@/contains'],
             ['', '!/login'],
@@ -282,6 +291,8 @@ final class RouteCorpus
             strtoupper($uri),
             str_replace('/', '//', $uri),
             $uri . '%2Fx',
+            // A trailing newline: "$" in a route must not match before it.
+            $uri . "\n",
         ];
         if (count($segments) > 2) {
             $out[] = implode('/', array_slice($segments, 0, -1));

@@ -99,7 +99,8 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 | Class | Role |
 |---|---|
 | `Klein` | Main router — `respond()` registers routes, `dispatch()` runs them |
-| `RadixRouteIndex` | Radix tree: indexes routes by longest literal prefix; DFS traversal at dispatch |
+| `RadixRouteIndex` | Radix tree: indexes routes by longest literal prefix; DFS traversal at dispatch. Default in 3.x, deprecated in 3.4.0, removed in 4.0.0 |
+| `FilterRefineRouteIndex` | Route FRP index, opt-in in 3.x (`new Klein(radixRouteIndex: new FilterRefineRouteIndex())`): one `preg_grep()` keeps the candidates, every route whose path and method match runs |
 | `Route` | Immutable (`readonly` props): path, method, callback, flags (`$isDynamic`, `$isCustomRegex`, `$isNegated`) computed at construction |
 | `RouteRegexCompiler` | Static utility — compiles route path syntax to regex |
 | `AbstractRouteFactory` | Factory pattern for `Route` creation; `RouteFactory` adds namespace support |

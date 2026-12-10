@@ -44,8 +44,36 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
 
         // Custom regex routes are checked on every dispatch, so the error surfaces even for
         // an unrelated URI. It must be the clear compilation error, not a TypeError.
-        $this->expectException(RoutePathCompilationException::class);
-        $this->dispatchAndReturnOutput(MockRequestFactory::create('/bar'));
+        try {
+            $this->dispatchAndReturnOutput(MockRequestFactory::create('/bar'));
+            $this->fail('Expected a RoutePathCompilationException');
+        } catch (RoutePathCompilationException) {
+            // 3.x keeps the v3.3.1 error handling (L22 is not backported): the code is not changed.
+            $this->assertSame(200, $this->klein_app->response()->code());
+        }
+    }
+
+    /**
+     * L22 is not in 3.x: an onError handler that throws leaves the response code as v3.3.1 did.
+     *
+     * @throws Throwable
+     */
+    public function testAThrowingErrorHandlerLeavesTheResponseCodeUnchanged(): void
+    {
+        $this->klein_app->onError(function (): void {
+            throw new RuntimeException('rethrow');
+        });
+        $this->klein_app->respond('GET', '/e', function (): void {
+            throw new RuntimeException('boom');
+        });
+
+        try {
+            $this->dispatchAndReturnOutput(MockRequestFactory::create('/e'));
+            $this->fail('Expected the error handler exception');
+        } catch (RuntimeException $e) {
+            $this->assertSame('rethrow', $e->getMessage());
+            $this->assertSame(200, $this->klein_app->response()->code());
+        }
     }
 
     /**

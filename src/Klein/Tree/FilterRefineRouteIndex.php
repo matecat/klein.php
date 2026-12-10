@@ -129,6 +129,12 @@ final class FilterRefineRouteIndex implements IndexInterface
             return [];
         }
 
+        if (str_ends_with($uri, "\n")) {
+            // In 3.x a route regex ends in "$" without the D modifier, so it also matches before a final
+            // "\n". The filter compares segments exactly: let every route through instead.
+            return $this->filterable;
+        }
+
         if (!str_starts_with($uri, '/')) {
             // Not a real request path. A chain of plain segments needs its leading "/": drop those routes.
             $hits = preg_grep('`^(?:/(?&plain))++\z' . self::PIECES . '`x', $this->paths, PREG_GREP_INVERT);

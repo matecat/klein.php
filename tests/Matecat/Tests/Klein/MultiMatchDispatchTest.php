@@ -91,6 +91,49 @@ class MultiMatchDispatchTest extends AbstractKleinTestCase
     }
 
     /**
+     * A static route no longer shields a param route that matches the same URI.
+     *
+     * @throws Throwable
+     */
+    public function testAStaticRouteNoLongerShieldsAParamRoute(): void
+    {
+        $this->klein_app->respond('GET', '/files/secret', function ($request, $response): void {
+            $response->code(403);
+            echo 'denied|';
+        });
+        $this->klein_app->respond('GET', '/files/[:name]', function (Request $request): void {
+            echo 'file:' . $request->param('name');
+        });
+        $this->registerHttpErrorEcho();
+
+        $this->assertDispatch('denied|file:secret', 403, '/files/secret');
+        $this->assertDispatch('file:readme', 200, '/files/readme');
+    }
+
+    /**
+     * In 3.x "$" in a route regex also matches before a final "\n", as with RadixRouteIndex: the guard
+     * must still run on such a URI.
+     *
+     * @throws Throwable
+     */
+    public function testAGuardRunsOnAUriWithATrailingNewline(): void
+    {
+        $this->klein_app->respond('GET', '/[:org]/admin', function (): void {
+            echo 'guard|';
+        });
+        $this->klein_app->respond('GET', '/[:org]/[*:page]', function (): void {
+            echo 'page';
+        });
+        $this->klein_app->respond('GET', '/[i:id]/edit', function (): void {
+            echo '|edit';
+        });
+        $this->registerHttpErrorEcho();
+
+        $this->assertDispatch('guard|page', 200, "/acme/admin\n");
+        $this->assertDispatch('page|edit', 200, "/5/edit\n");
+    }
+
+    /**
      * Dispatches the URI and checks the output and the status code.
      *
      * @throws Throwable

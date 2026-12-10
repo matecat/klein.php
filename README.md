@@ -259,10 +259,16 @@ Some more complicated examples
     /output.[xml|json:format]? // Matches "/output", "output.xml", "output.json"
     /[:controller]?/[:action]? // Matches the typical /controller/action format
 
-**Note** - *all* routes that match the request URI are called - this
-allows you to incorporate complex conditional logic such as user
-authentication or view layouts. e.g. as a basic example, the following
-code will wrap other routes with a header and footer
+**Note** - with `FilterRefineRouteIndex`, *all* routes that match the request
+URI are called - this allows you to incorporate complex conditional logic
+such as user authentication or view layouts. It is opt-in in 3.x
+(`new Klein(radixRouteIndex: new \Klein\Tree\FilterRefineRouteIndex())`) and
+the default in 4.0.0. The 3.x default, `RadixRouteIndex` (deprecated), calls
+only the matching routes of the deepest radix bucket, plus the catch-all
+routes (`*`, custom regex, negated routes): a guard such as
+`/admin/[*:rest]` does not run when `/admin/users` matches. See
+`UPGRADING.md`. As a basic example, the following code will wrap other
+routes with a header and footer
 
 ```php
 $klein->respond(path: '*', callback: function ($request, $response, $service) { $service->render('header.phtml'); });
