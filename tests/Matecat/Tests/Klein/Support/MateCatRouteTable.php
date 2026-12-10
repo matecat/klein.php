@@ -10,6 +10,7 @@ use Klein\Exceptions\LockedResponseException;
 use Klein\Klein;
 use Klein\Request;
 use Klein\Response;
+use Klein\Tree\FilterRefineRouteIndex;
 use Klein\Tree\RadixRouteIndex;
 
 /**
@@ -58,7 +59,7 @@ final class MateCatRouteTable
     /**
      * Registers the MateCat routes on a new router, in their original order and namespaces.
      *
-     * @param (callable(): RadixRouteIndex)|null $indexFactory Builds the route index to test, or null for the default.
+     * @param (callable(): (FilterRefineRouteIndex|RadixRouteIndex))|null $indexFactory Builds the route index to test, or null for the default.
      *
      * @throws InvalidArgumentException
      * @throws JsonException
@@ -91,7 +92,7 @@ final class MateCatRouteTable
     /**
      * Dispatches every sample URI with every method and returns one line per dispatch.
      *
-     * @param (callable(): RadixRouteIndex)|null $indexFactory Builds the route index to test, or null for the default.
+     * @param (callable(): (FilterRefineRouteIndex|RadixRouteIndex))|null $indexFactory Builds the route index to test, or null for the default.
      *
      * @return list<string>
      *

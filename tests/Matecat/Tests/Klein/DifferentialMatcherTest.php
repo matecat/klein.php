@@ -10,6 +10,8 @@ use JsonException;
 use Klein\Exceptions\RoutePathCompilationException;
 use Klein\Klein;
 use Klein\Routes\Route;
+use Klein\Tree\FilterRefineRouteIndex;
+use Klein\Tree\RadixRouteIndex;
 use Matecat\Tests\Klein\Support\Differential\ReferenceMatcher;
 use Matecat\Tests\Klein\Support\Differential\RouteCorpus;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -33,6 +35,12 @@ final class DifferentialMatcherTest extends TestCase
 {
     /** At most this many violations are listed in a failure message. */
     private const int MAX_REPORTED = 20;
+
+    /** URIs no table generates: a pattern as URI, control chars, empty segments, no leading "/". */
+    private const array EXTRA_URIS = [
+        '/users/[i:id]', '/[i:x]', "/users/7\n", "/users\n", '/users/a.b', '/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o',
+        '/users//', '///', 'users', 'users/7', '/users/%20', '/users/a b', '/users/é', '', '/',
+    ];
 
     /**
      * @return iterable<string, array{list<array{string, string}>, int}>
@@ -77,6 +85,68 @@ final class DifferentialMatcherTest extends TestCase
             [],
             array_slice($violations, 0, self::MAX_REPORTED),
             sprintf('%d violations over %d URIs', count($violations), count($uris))
+        );
+    }
+
+    /**
+     * The tables of tables(), each with its URIs, plus the fragile table. Every table also gets
+     * EXTRA_URIS.
+     *
+     * @return iterable<string, array{list<array{string, string}>, list<string>}>
+     *
+     * @throws JsonException
+     */
+    public static function strictTables(): iterable
+    {
+        foreach (self::tables() as $name => [$table, $seed]) {
+            yield $name => [$table, array_merge(RouteCorpus::uris($table, $seed), self::EXTRA_URIS)];
+        }
+        yield 'fragile' => [RouteCorpus::fragileTable(), array_merge(RouteCorpus::fragileUris(), self::EXTRA_URIS)];
+    }
+
+    /**
+     * The filter index finds every route the reference matches (no case C), with the same params,
+     * in registration order.
+     *
+     * @param list<array{string, string}> $table
+     * @param list<string>                $uris
+     *
+     * @throws InvalidArgumentException
+     * @throws RoutePathCompilationException
+     * @throws RuntimeException
+     */
+    #[DataProvider('strictTables')]
+    public function testTheFilterIndexEqualsTheReference(array $table, array $uris): void
+    {
+        [$klein, $routes] = self::register($table, new FilterRefineRouteIndex());
+        $reference = new ReferenceMatcher($routes);
+        $match = self::matcherInDispatchOrder($klein, $routes);
+
+        $differences = [];
+        foreach ($uris as $uri) {
+            $expected = $reference->match($uri);
+            $actual = $match($uri);
+            $ordinals = array_keys($actual);
+            $sorted = $ordinals;
+            sort($sorted);
+            if ($ordinals !== $sorted) {
+                $differences[] = sprintf('%s: routes %s not in registration order', $uri, json_encode($ordinals));
+            }
+            ksort($actual);
+            if ($actual !== $expected) {
+                $differences[] = sprintf(
+                    '%s: index %s, reference %s',
+                    $uri,
+                    json_encode($actual),
+                    json_encode($expected)
+                );
+            }
+        }
+
+        self::assertSame(
+            [],
+            array_slice($differences, 0, self::MAX_REPORTED),
+            sprintf('%d differences over %d URIs', count($differences), count($uris))
         );
     }
 
@@ -163,9 +233,9 @@ final class DifferentialMatcherTest extends TestCase
      *
      * @throws InvalidArgumentException
      */
-    private static function register(array $table): array
+    private static function register(array $table, FilterRefineRouteIndex|RadixRouteIndex|null $index = null): array
     {
-        $klein = new Klein();
+        $klein = new Klein(radixRouteIndex: $index);
         $routes = [];
         foreach ($table as [$namespace, $path]) {
             $register = static function (Klein $k) use ($path, &$routes): void {
@@ -182,13 +252,33 @@ final class DifferentialMatcherTest extends TestCase
     }
 
     /**
-     * The path matches of Klein's index for a URI, as route ordinal => named params.
+     * The path matches of Klein's index for a URI, as route ordinal => named params, by ordinal.
      *
      * @param list<Route> $routes
      *
      * @return Closure(string): array<int, array<string, string>>
      */
     private static function indexMatcher(Klein $klein, array $routes): Closure
+    {
+        $match = self::matcherInDispatchOrder($klein, $routes);
+
+        return static function (string $uri) use ($match): array {
+            $out = $match($uri);
+            ksort($out);
+
+            return $out;
+        };
+    }
+
+    /**
+     * The path matches of Klein's index for a URI, as route ordinal => named params, in the order
+     * dispatch() runs them.
+     *
+     * @param list<Route> $routes
+     *
+     * @return Closure(string): array<int, array<string, string>>
+     */
+    private static function matcherInDispatchOrder(Klein $klein, array $routes): Closure
     {
         $ordinals = [];
         foreach ($routes as $ordinal => $route) {
@@ -216,7 +306,6 @@ final class DifferentialMatcherTest extends TestCase
             foreach ($matched as $route) {
                 $out[$ordinals[spl_object_id($route)]] = ReferenceMatcher::namedParams($params[$route->hash] ?? []);
             }
-            ksort($out);
 
             return $out;
         };

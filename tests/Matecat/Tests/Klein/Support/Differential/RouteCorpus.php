@@ -119,6 +119,58 @@ final class RouteCorpus
     }
 
     /**
+     * Routes where a segment is not a whole step of the path, or a special char acts across
+     * segments. A filter that walks the path one segment at a time must keep them. All compile.
+     *
+     * @return list<array{string, string}>
+     */
+    public static function fragileTable(): array
+    {
+        $paths = [
+            '/a/x/b|c?', '/a/*b?', '/a/+b?', '/a/{2}b?', '/a//?b', '/a/?/?b', '/x/a/?/?b', '/[:x]/?y',
+            '/a/b/[:x]?-c', '/a.b/c?', '/a/.b?', '/(a/b)?/c', '/a(/b)?', '/a/[*:r]', '/a/[**:r]',
+            'users/[i:id]', '[*:r]', '.b?', '[i:n]/a', '/a/b$/c?', '/a/[i:x]/[i:y]', '/[i:id]?[*:r]',
+            '/a.b', '/a+b', '/a|b', '/a/b', '/a/[i:n]', '/a/[:n]/c', '/[:l]/a/[h:n]', '', '/',
+            '/a/[i:x]?', '/a/[i:x]?/c', '/a/b/?', '/a/b?', '/a/[:x].[:y]?', '/a/[i:x]-?[i:y]?-[:z]',
+            '/ab/?cd', '/a/b/c/d/e/f/g/h/i/j/k/l/m/n', '/a/b/c/d/e/f/g/h/i/j/k/l/m/[i:n]',
+            '/a/b/c/d/e/f/g/h/i/j/k/l/[*:r]', '/a/[\d{2}:y]', '/a/{0}b?', '/a/{0,1}b?', '/a/[a/b:n]?',
+            '/a/[.+/.+:n]?',
+        ];
+
+        return array_map(static fn(string $path): array => ['', $path], $paths);
+    }
+
+    /**
+     * The URIs for fragileTable(): a few fixed ones, then every path of one to three words.
+     *
+     * @return list<string>
+     */
+    public static function fragileUris(): array
+    {
+        $words = [
+            'a', 'b', 'c', 'ab', 'bc', 'abc', 'abcd', 'cd', 'x', 'y', '', 'a.b', 'aXb', '7', 'zzz', 'a|b',
+            'a+b', 'aa', '-c', 'b-c', 'users', '7-8-z', '7--z', 'x.y', '42',
+        ];
+        $uris = [
+            '', 'a', 'users/7', '/a/b/c/d/e/f/g/h/i/j/k/l/m/n', '/a/b/c/d/e/f/g/h/i/j/k/l/m/7',
+            '/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o', '/a/b/c/d/e/f/g/h/i/j/k/l/zz/top', '/a/b/c/d/e/f/g/h/i/j/k/l',
+            '/a/b/c/d/e/f/g/h/i/j/k/l/m',
+        ];
+        foreach ($words as $w1) {
+            $uris[] = "/$w1";
+            $uris[] = $w1;
+            foreach ($words as $w2) {
+                $uris[] = "/$w1/$w2";
+                foreach ($words as $w3) {
+                    $uris[] = "/$w1/$w2/$w3";
+                }
+            }
+        }
+
+        return $uris;
+    }
+
+    /**
      * A table generated from the route grammar. Literals come from a small vocabulary, so routes
      * share prefixes and overlap, which is where an index can go wrong.
      *

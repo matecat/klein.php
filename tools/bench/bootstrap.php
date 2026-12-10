@@ -16,6 +16,7 @@ declare(strict_types=1);
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
 use Klein\Klein;
+use Klein\Tree\FilterRefineRouteIndex;
 use Klein\Tree\RadixRouteIndex;
 
 // xdebug_info('mode') lists the active modes; it is empty when Xdebug is off. ini_get() is not
@@ -47,8 +48,15 @@ function benchNewKlein(): Klein
     if ($class === false || $class === '') {
         return new Klein();
     }
-    if (!class_exists($class) || !is_a($class, RadixRouteIndex::class, true)) {
-        fwrite(STDERR, "KLEIN_INDEX must name a class that extends " . RadixRouteIndex::class . ".\n");
+    if (
+        !class_exists($class)
+        || (!is_a($class, RadixRouteIndex::class, true) && !is_a($class, FilterRefineRouteIndex::class, true))
+    ) {
+        fwrite(
+            STDERR,
+            'KLEIN_INDEX must name ' . FilterRefineRouteIndex::class . ' or a class that extends '
+            . RadixRouteIndex::class . ".\n"
+        );
         exit(1);
     }
 

@@ -25,6 +25,7 @@ use Klein\Exceptions\UnhandledException;
 use Klein\Routes\Route;
 use Klein\Routes\RouteFactory;
 use Klein\Routes\RouteRegexCompiler;
+use Klein\Tree\FilterRefineRouteIndex;
 use Klein\Tree\RadixRouteIndex;
 use InvalidArgumentException;
 use OutOfBoundsException;
@@ -171,7 +172,7 @@ class Klein
      */
     private mixed $app;
 
-    private RadixRouteIndex $radixRouteIndex;
+    private FilterRefineRouteIndex|RadixRouteIndex $radixRouteIndex;
 
     /**
      * Registration order (insertion sequence) of each route, keyed by
@@ -198,6 +199,7 @@ class Klein
      * @param App|null $app An object passed to each route callback, defaults to an App instance
      * @param RouteCollection|null $routes Collection object responsible for containing all route instances
      * @param AbstractRouteFactory|null $routeFactory A factory class responsible for creating Route instances
+     * @param FilterRefineRouteIndex|RadixRouteIndex|null $radixRouteIndex The route index, a RadixRouteIndex by default
      * @throws InvalidArgumentException
      */
     public function __construct(
@@ -205,7 +207,7 @@ class Klein
         ?App $app = null,
         ?RouteCollection $routes = null,
         ?AbstractRouteFactory $routeFactory = null,
-        ?RadixRouteIndex $radixRouteIndex = null,
+        FilterRefineRouteIndex|RadixRouteIndex|null $radixRouteIndex = null,
     ) {
         // Instantiate and fall back to defaults
         $this->service = $service ?: new ServiceProvider();
