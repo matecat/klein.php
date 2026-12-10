@@ -1,5 +1,57 @@
 # Klein Upgrade Guide
 
+## 3.3.x to 3.4.0
+
+### Deprecations
+
+`Klein\Tree\RadixRouteIndex` is deprecated. It stays the default index in 3.x and is removed in
+4.0.0, where the default is `Klein\Tree\FilterRefineRouteIndex` (Route FRP Algorithm). Nothing
+changes for an app that upgrades to 3.4.0.
+
+### Preparing for 4.0.0
+
+With `FilterRefineRouteIndex` every route whose path and method match runs, in registration
+order, as in upstream klein. With `RadixRouteIndex` only the routes of the deepest radix bucket
+with a path match run. Try the 4.0 dispatch on 3.4.0:
+
+```php
+$klein = new Klein(radixRouteIndex: new \Klein\Tree\FilterRefineRouteIndex());
+```
+
+What an app can see:
+
+- With `GET /users/[:name]` and `GET /users/new`, `/users/new` runs only the second route with
+  `RadixRouteIndex`, and both with `FilterRefineRouteIndex`.
+- A guard registered with a shorter literal prefix runs with the deeper routes: with
+  `GET /api/[*:rest]` and `GET /api/v1/[:what]`, `/api/v1/jobs` runs only the second route with
+  `RadixRouteIndex`, and both with `FilterRefineRouteIndex`.
+- A 405 can become a 200. With `GET /user/[:key]` and `PUT /user/metadata`, `GET /user/metadata`
+  answers 405 with `Allow: PUT` with `RadixRouteIndex`; with `FilterRefineRouteIndex` the first
+  route runs. Where it stays a 405, `Allow` lists the methods of every route whose path matches
+  (`GET, PUT`), and so does an `OPTIONS` answer.
+- A static route no longer shields a param route that matches the same URI. If
+  `GET /files/secret` answers 403 while `GET /files/[:name]` serves files, both run on
+  `/files/secret`.
+
+An app that relies on "the most specific route wins" must change the param route, in any
+registration order:
+
+- Make it narrower: a typed param such as `[i:id]`, or a custom regex that leaves out the static
+  segment, such as `@^/users/(?!new$)(?<name>[^/]+)$`.
+- Or let it step aside for the static value. `$klein` is the fifth argument of a route callback:
+
+```php
+$klein->respond('GET', '/users/[:name]', function ($request, $response, $service, $app, $klein) {
+    if ($request->param('name') === 'new') {
+        $klein->skipThis();
+    }
+    // ...
+});
+```
+
+Do not use `skipRemaining()` for this. It stops only the routes registered after the current one,
+and the route that calls it is not counted as a match, so a lone match answers 404.
+
 ## 3.1.0 to 3.2.0
 
 ### Behavior Changes

@@ -1,5 +1,63 @@
 # CHANGELOG
 
+## 3.4.0
+
+### Security
+
+- **Route match state leaked across `dispatch()` calls (H1).** The matched flag and the captured params were stored on the `Route` object, so a second `dispatch()` on the same `Klein` instance (long-running workers, tests) skipped the method check: 404, 405 and method-based guards no longer held. The state is now kept per `dispatch()` call.
+- **XSS through control characters in `ServiceProvider::markdown()` links (H2).** A URL such as `"\x01javascript:..."` passed the scheme blocklist, and browsers strip the control character before parsing the scheme. Links whose URL contains a C0 control character or DEL are now dropped.
+- **Script injection through the JSON-P prefix of `Response::json()` (H3).** A `?callback=` value could inject script. The prefix must now be a JavaScript identifier path (for example `cb` or `app.handlers.cb`), otherwise `json()` throws.
+- **Negated custom-regex routes (`!@...`) were not negated (H4).** The catch-all filter never rejected them, so a `!@^/admin` route ran on every URI, `/admin` included. They now apply the same negation rule as the other routes: they run only on the URIs that do not match the pattern. A namespaced `!@` pattern is compiled positive, so the negation is applied once.
+
+### Features
+
+- Added `Klein\Tree\FilterRefineRouteIndex`, the route index of the Route FRP Algorithm (Filter-and-Refine Principle). One `preg_grep()` keeps the routes whose path can match the URI, then each of them is tested as before. Every route whose path matches is found, so all the matching routes run, in registration order. It is not the default yet: select it with `new Klein(radixRouteIndex: new FilterRefineRouteIndex())`. With it, a route under a shorter literal prefix also runs when a longer one matches, as in upstream klein: with `/x/schema` (GET) and `/x/[:id]` (DELETE), `DELETE /x/schema` runs the `[:id]` route instead of answering 405, and the `Allow` header of a 405 lists the methods of all these routes. A route path that does not compile throws only on the URIs the filter keeps it for.
+
+### Fixes
+
+- A `*` route inside `with()` now matches the namespace root and every path below it, as in upstream klein (H5). It is indexed as a catch-all and checked with its compiled regex, so the radix lookup of the other routes is unchanged. A trailing `/` of the namespace is ignored: with `with("/api/", ...)` the `*` route runs on `/api`, `/api/` and `/api/foo`, not on `/apifoo`, and with `with("/", ...)` it runs on every path.
+- `Request::userAgent()` reads the normalized `User-Agent` header, with the legacy `USER_AGENT` key as fallback, and returns `''` when it is absent instead of throwing a `TypeError` (M6).
+- `with()` restores the outer namespace in a `finally` block, so an exception thrown while mounting routes no longer leaves the namespace set for the routes registered after it (M7).
+- `with()` loads a route file with `require` instead of `require_once`, so one route file can be mounted under several namespaces (M8).
+- A custom regex route (`@...`) is now validated when it is compiled, like the other routes. An invalid pattern such as `@/foo(` throws `RoutePathCompilationException`; before, `preg_match()` failed and every dispatch ended in a `TypeError`, whatever the URI (M10).
+- A literal backslash in a static path is escaped. Before, `/a\b` compiled to a word-boundary assertion and matched `/a`, never `/a\b` (M11). A static path is now escaped with `preg_quote()`, the `` ` `` regex delimiter included, and so are the literal parts of a dynamic path: a path with a `` ` `` gave an invalid regex before.
+- `AbstractResponse::sendHeaders()` percent-encodes CR, LF and NUL in each header value (`%0D`, `%0A`, `%00`) and strips them from the header name. PHP refuses a header line with a line break, so a redirect URL built from user input could make the `Location` header disappear (M12). Encoding instead of stripping keeps a value such as `"/\n/evil.example"` a same-site path (`/%0A/evil.example`): stripped, it would become the protocol-relative URL `//evil.example`.
+- `Response::file()` builds a safe `Content-Disposition` header: control characters are removed, `"` and `\` are escaped, and a non-ASCII name is sent in `filename*` (RFC 6266), with `_` for the non-ASCII bytes in `filename`. A plain printable ASCII name gives the same header as before (M13).
+- `Request::isSecure()` returns `false` when `HTTPS` is `off` (as set by IIS); any other non-empty value still means HTTPS (M16).
+- A custom validator may return a value of any type: every non-integer result is cast to `bool`. Before, the negation XOR threw a `TypeError` for a string, an array or an object, and truncated a float (`0.5` failed). Integer, boolean and `null` results behave as before (M18).
+- A request whose path contains a NUL byte, raw or as `%00`, answers 400 before any route runs, so a NUL can no longer reach a named param (L19).
+- `Request::id()` uses `random_bytes()` instead of `uniqid()`, which could be guessed. The formats are unchanged: 40 hex chars, or 13 with `id(false)` (L20). `id()` now declares `@throws Random\RandomException`, which `random_bytes()` throws only when the system has no secure random source; code analysed with checked exceptions must declare or catch it.
+- `ServiceProvider::validateParam()` validates `null` when the param is an array (e.g. `?tags[]=a`), instead of the string `"Array"` with a warning (L23).
+- `Request::query()` works when `QUERY_STRING` is not set; it threw a `TypeError` (L24).
+- Two README examples used the positional forms `respond('/path', $cb)` and `respond($cb)`, which throw a `TypeError` in this fork. They now use named arguments (L25).
+- A HEAD request dispatched with `DISPATCH_CAPTURE_AND_RETURN` returns an empty string and clears the response body, as it already sends no body in the other modes (L27). When the response is locked (the route or an `onError()` handler locked it) the body is kept, and the return value is still `''`.
+- A HEAD request dispatched without capture now discards the output of the route when the route locked the response. Before, clearing the locked body threw first, so the output buffer opened by `dispatch()` stayed open, and PHP sent its content (the body of the GET handler) at the end of the script. The locked body is kept, as with `DISPATCH_CAPTURE_AND_RETURN`, and the after-dispatch callbacks still run.
+
+- Fixed false 404s caused by the radix index. Dispatch used only the bucket of the longest indexed literal prefix of the URI, even when none of its routes matched the path, so a route with a deeper literal prefix could hide a valid route with a shorter one. Example: with `GET /users/new` and `GET /users/[:name]/edit`, the URI `/users/new/edit` answered 404. `Klein::filterMatchingRoutes()` now walks the buckets from the longest prefix to the shortest (`RadixRouteIndex::findPossibleRoutesByPrefix()`) and stops at the first bucket that holds a route whose **path** matches. The HTTP method is checked only after that choice: a path match with another method still answers 405 with the `Allow` header, and the request is not handed to a shorter dynamic route that accepts the method.
+
+### Behavior changes
+
+- URIs that answered 404 only because of the bug now reach the route with the shorter prefix: they answer 200, or 405 when that route has another method.
+- Plain negated routes such as `!/login` are now indexed as catch-all routes, like the negated custom-regex routes (`!@...`), so they are always checked: they fire on every URI except their own path, as in upstream klein. Before, a negated route was indexed under its literal path, so it was tested only when the radix lookup happened to pick a bucket containing it. It was skipped when another route matched in a deeper bucket, and it could itself stop the lookup and hide a valid shorter route: with `!/users/new` and `/users/[:name]/edit`, the URI `/users/new/edit` ran only the negated route. Review negated routes used as guards. Inside `with()` the negated path includes the namespace, so `!/admin` mounted on `/api` fires on every URI except `/api/admin`, outside `/api` too, as the namespaced `!@` routes already did. Before, it fired outside `/api` only on the URIs whose radix bucket held it (for example `/`), not on `/other/x`.
+- A negated route that accepts the request method now turns a 405 into a 200 on the URIs where it fires (the request has a matching route), and `OPTIONS` then answers without the `Allow` header. A negated route restricted to other methods does not change the 405, because negated routes never add methods to `Allow`.
+- `Klein` no longer calls `RadixRouteIndex::findPossibleRoutes()` during dispatch. The method is kept (it is part of `IndexInterface`) and returns the first bucket of `findPossibleRoutesByPrefix()`, but a subclass that overrides it no longer changes dispatch; override `findPossibleRoutesByPrefix()` instead.
+- A 404 for a URI with a deep indexed prefix now tests the routes of the shorter buckets too, down to the root bucket. Each route is tested once: a shorter bucket also holds the routes of the longer ones, and the routes that already failed are skipped. Requests that match a route cost the same as before.
+- The hardening fixes M10 to L27 change mostly malformed input. Valid input changes in three places: a non-ASCII or quoted `file()` name gets the new `Content-Disposition` (M13), `HTTPS=off` is no longer secure (M16), and `id()` values are no longer time-ordered (L20). A path with a NUL byte answers 400 (before: the matching route, or 404), and no route runs, `*` routes included. An invalid custom regex route throws `RoutePathCompilationException` instead of an `UnhandledException` wrapping a `TypeError`. HEAD with `DISPATCH_CAPTURE_AND_RETURN` returns `''` instead of the captured output.
+
+### Deprecations
+
+- `Klein\Tree\RadixRouteIndex` is deprecated and removed in 4.0.0. It stays the default index in 3.x. In 4.0.0 the default is `FilterRefineRouteIndex`, so every route whose path and method match runs, as in upstream klein; with this index only the routes of the deepest radix bucket with a path match run, so a guard registered with a shorter literal prefix (`/admin/[*:rest]`) does not run when a deeper route (`/admin/users`) matches. Try the 4.0 dispatch now with `new Klein(radixRouteIndex: new FilterRefineRouteIndex())`; `UPGRADING.md` lists what changes.
+- `Route::setRouteMatchedAgainstUri()`, `Route::routeMatchedAgainstUri()` and `Route::getRegexMatchingParams()` are deprecated. The dispatcher no longer reads them, because the match state is now kept per `dispatch()` call (H1). They are kept for backward compatibility.
+
+### CI/CD
+
+- Added Infection mutation testing as a `mutation` job after the tests (PHP 8.3, Xdebug). Pull requests mutate only the changed lines and require MSI >= 80; pushes to `master` mutate the whole `src/` and require MSI >= 84. The report is uploaded as the `mutation-report` artifact. Run it locally with `XDEBUG_MODE=coverage ./vendor/bin/infection --threads=max`.
+- Added tests that pin the observable behavior exposed by escaped mutants (dispatch, errors, request, response, `markdown()`, validator). MSI on `src/` went from 79.39% to 85.24%.
+
+### Dependencies
+
+- Raised `squizlabs/php_codesniffer` to `^4.0.4`: 4.0.1 is affected by CVE-2026-67434 (GHSA-hmqg-cxww-wqhq, OS command injection, fixed in 4.0.2).
+
 ## 3.3.1
 
 ### Fixes

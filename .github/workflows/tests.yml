@@ -75,6 +75,78 @@ jobs:
           retention-days: 1
 
   # ───────────────────────────────────────────────────────────────────────────
+  # Mutation testing (Infection, config in infection.json5).
+  #
+  #   • pull_request: mutates only the lines the PR adds or changes
+  #     (--git-diff-lines against the base branch) and fails below 80% MSI.
+  #     A PR that touches no src/ line produces no mutants and passes.
+  #   • push to master: mutates the whole src/ and fails if the MSI drops
+  #     below the current baseline floor (84%; baseline 85.24%).
+  #
+  # Escaped mutants show up as GitHub annotations; the full reports are
+  # uploaded as the "mutation-report" artifact.
+  # ───────────────────────────────────────────────────────────────────────────
+  mutation:
+    name: Mutation testing (Infection)
+    runs-on: ubuntu-24.04
+    needs: tests
+
+    steps:
+      - name: Checkout repository (full history for --git-diff-base)
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: curl, json
+          coverage: xdebug
+          tools: composer:v2
+
+      - name: Get Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer packages
+        uses: actions/cache@v5
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-php8.3-composer-${{ hashFiles('**/composer.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-php8.3-composer-
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress --no-interaction
+
+      - name: Run Infection on changed lines (pull request)
+        if: github.event_name == 'pull_request'
+        env:
+          XDEBUG_MODE: coverage
+        run: >-
+          ./vendor/bin/infection --threads=max --no-progress
+          --git-diff-lines --git-diff-base=origin/${{ github.base_ref }}
+          --min-msi=80 --ignore-msi-with-no-mutations
+
+      - name: Run Infection on the whole source (push)
+        if: github.event_name != 'pull_request'
+        env:
+          XDEBUG_MODE: coverage
+        run: ./vendor/bin/infection --threads=max --no-progress --min-msi=84
+
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          path: |
+            report/infection/
+            !report/infection/tmp/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ───────────────────────────────────────────────────────────────────────────
   # SonarCloud – runs once after tests, using the coverage from PHP 8.3.
   #
   # Improvements over the Travis-based approach:

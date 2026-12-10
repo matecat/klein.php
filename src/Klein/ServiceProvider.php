@@ -246,6 +246,12 @@ class ServiceProvider
                     return $text;
                 }
 
+                // Reject C0 control characters and DEL anywhere in the URL. Browsers strip them
+                // (e.g. "\x01javascript:"), which would let a dangerous scheme slip past the check above.
+                if (preg_match('/[\x00-\x1F\x7F]/', $decodedUrl)) {
+                    return $text;
+                }
+
                 return '<a href="' .
                     htmlspecialchars($decodedUrl, ENT_QUOTES, 'UTF-8') .
                     '" rel="noopener noreferrer">' .
@@ -445,7 +451,9 @@ class ServiceProvider
         assert($this->request !== null);
 
         $value = $param !== null ? $this->request->param($param) : null;
-        return $this->validate($value !== null ? (string)$value : null, $err);
+        // An array (e.g. "?id[]=1") has no string form: casting it gives "Array" (with a warning),
+        // and that string would be validated. Validate null instead.
+        return $this->validate($value !== null && !is_array($value) ? (string)$value : null, $err);
     }
 
 

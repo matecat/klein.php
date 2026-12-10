@@ -17,6 +17,7 @@ namespace Klein;
 use Klein\DataCollection\DataCollection;
 use Klein\DataCollection\HeaderDataCollection;
 use Klein\DataCollection\ServerDataCollection;
+use Random\RandomException;
 
 /**
  * Request
@@ -163,15 +164,15 @@ class Request
      * @param boolean $hash Whether to hash the ID on creation
      *
      * @return string|null
+     * @throws RandomException If no source of randomness is available
      */
     public function id(bool $hash = true): ?string
     {
         if (null === $this->id) {
-            $this->id = uniqid();
-
-            if ($hash) {
-                $this->id = sha1($this->id);
-            }
+            // Random, not time-based (uniqid() can be guessed). Same lengths as before:
+            // 40 hex chars (sha1) when hashed, 13 (uniqid()) when not.
+            $id = bin2hex(random_bytes(20));
+            $this->id = $hash ? $id : substr($id, 0, 13);
         }
 
         return $this->id;
@@ -387,7 +388,11 @@ class Request
      */
     public function isSecure(): bool
     {
-        return ($this->server->get('HTTPS') == true);
+        // $_SERVER['HTTPS'] is non-empty for HTTPS requests, but some servers (IIS) set it to "off"
+        // for plain HTTP, and "off" is a truthy string.
+        $https = $this->server->get('HTTPS');
+
+        return !empty($https) && (!is_string($https) || strtolower($https) !== 'off');
     }
 
     /**
@@ -407,7 +412,9 @@ class Request
      */
     public function userAgent(): string
     {
-        return $this->headers->get('USER_AGENT');
+        // HeaderDataCollection normalizes server keys (HTTP_USER_AGENT => "User-Agent").
+        // "USER_AGENT" is kept as a fallback for callers that set the header by that key.
+        return (string)($this->headers->get('User-Agent') ?? $this->headers->get('USER_AGENT') ?? '');
     }
 
     /**
@@ -484,8 +491,9 @@ class Request
     {
         $query = [];
 
+        // QUERY_STRING is missing on some SAPIs (e.g. CLI); parse_str() does not accept null.
         parse_str(
-            $this->server()->get('QUERY_STRING'),
+            (string)($this->server()->get('QUERY_STRING') ?? ''),
             $query
         );
 

@@ -11,6 +11,7 @@
 
 namespace Matecat\Tests\Klein;
 
+use Klein\Exceptions\ValidationException;
 use Klein\Klein;
 use Klein\Request;
 use Klein\Response;
@@ -76,6 +77,19 @@ abstract class AbstractKleinTestCase extends TestCase
     }
 
     /**
+     * Makes the shared Klein instance echo the HTTP error code (404, 405, ...) it ends with,
+     * so a test can assert on the dispatch output alone.
+     */
+    protected function registerHttpErrorEcho(): void
+    {
+        $this->klein_app->onHttpError(
+            function (int $code): void {
+                echo $code;
+            }
+        );
+    }
+
+    /**
      * Quick method for dispatching and returning our output from our shared Klein instance
      *
      * This is mostly useful, since the tests would otherwise have to make a bunch of calls
@@ -121,6 +135,23 @@ abstract class AbstractKleinTestCase extends TestCase
 
         // Use PHPUnit's built in assertion
         $this->assertSame($expected, $out, $message);
+    }
+
+    /**
+     * Runs a validator check and tells whether it passed
+     *
+     * @param callable(): mixed $check A call that throws ValidationException when the check fails
+     * @return bool
+     */
+    protected static function validationPasses(callable $check): bool
+    {
+        try {
+            $check();
+
+            return true;
+        } catch (ValidationException) {
+            return false;
+        }
     }
 
     /**

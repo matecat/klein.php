@@ -7,6 +7,7 @@ namespace Matecat\Tests\Klein;
 use InvalidArgumentException;
 use JsonException;
 use Klein\Exceptions\LockedResponseException;
+use Klein\Tree\FilterRefineRouteIndex;
 use Matecat\Tests\Klein\Support\MateCatRouteTable;
 use PHPUnit\Framework\TestCase;
 
@@ -67,5 +68,42 @@ class MateCatRouteTableTest extends TestCase
         }
 
         $this->assertSame((string)file_get_contents(MateCatRouteTable::EXPECTED_DUMP_FILE), $dump);
+    }
+
+    /**
+     * The filter index runs every route whose path and method match. With the default index, a
+     * route in a deeper radix bucket hides the others. Only the URIs where MateCat has such a
+     * collision dispatch differently.
+     *
+     * @throws InvalidArgumentException
+     * @throws JsonException
+     * @throws LockedResponseException
+     */
+    public function testTheFilterIndexChangesOnlyTheCollisionUris(): void
+    {
+        $dump = (new MateCatRouteTable())->dump(static fn() => new FilterRefineRouteIndex());
+        $expected = explode("\n", rtrim((string)file_get_contents(MateCatRouteTable::EXPECTED_DUMP_FILE)));
+
+        $this->assertCount(count($expected), $dump);
+
+        $uris = [];
+        $changed = 0;
+        foreach ($dump as $i => $line) {
+            if ($line !== $expected[$i]) {
+                $changed++;
+                $uris[explode(' ', $line)[1]] = true;
+            }
+        }
+
+        $this->assertSame(21, $changed);
+        $this->assertSame(
+            [
+                '/api/v2/payable_rate/schema',
+                '/api/v2/payable_rate/validate',
+                '/api/v2/user/metadata',
+                '/api/v3/user/metadata',
+            ],
+            array_keys($uris)
+        );
     }
 }
