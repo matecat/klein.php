@@ -100,6 +100,13 @@ final class RouteCorpus
             ['/ns/[:v]', '/item/[i:id]'],
             ['/ns/[:v]', '*'],
             ['/slash/', '*'],
+            // UTF-8 segments: the filter compares bytes.
+            ['', '/città'],
+            ['', '/città/[:name]'],
+            ['', '/日本/[i:id]?'],
+            ['', '/[:l]/東京'],
+            ['', '/café.[:fmt]?'],
+            ['/ñ', '/x'],
         ];
     }
 

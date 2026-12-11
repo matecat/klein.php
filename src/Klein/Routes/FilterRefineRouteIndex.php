@@ -7,11 +7,16 @@ namespace Klein\Routes;
 /**
  * Route index of the Route FRP Algorithm (Filter-and-Refine Principle).
  *
- * Filter: one preg_grep() over the full path of every route, with a pattern that depends only on
- * the number of URI segments. It keeps every route whose path can match the URI, and may keep some
- * that cannot.
+ * Filter: one preg_grep() over the full path of every route (of the prefix groups of the URI from the
+ * second search on, see below), with a pattern that depends only on the number of URI segments. It
+ * keeps every route whose path can match the URI, and may keep some that cannot.
  * Refine: Klein::filterMatchingRoutes() tests each candidate ("===" for a static route, the
  * compiled regex for a dynamic one), so a route kept by mistake costs one test and nothing else.
+ *
+ * Prefix groups: from the second search on, preg_grep() reads only the paths whose literal prefix
+ * (the leading whole literal segments: "api/v3/" for "/api/v3/projects/[i:id]") is a prefix of the
+ * URI segments. The second search builds the groups, so a request that registers the routes and
+ * dispatches once, as under PHP-FPM, does not pay for them.
  *
  * A route dropped by mistake would be a routing bug. So each pattern keeps a route whenever it
  * cannot compare the route with the URI one whole segment at a time.
@@ -69,14 +74,24 @@ final class FilterRefineRouteIndex
         (?(DEFINE)
           # A plain "[type:name]" segment: a type that never accepts "/", a name PCRE accepts.
           (?<token> \[[ahis]?(?::[A-Za-z_][A-Za-z0-9_]{0,31})?\] )
-          # A whole segment: no special char of the route syntax, or a plain token.
-          (?<plain> (?:[^/\[\]?\\.+*^$(){}|\x60]*+|(?&token))(?=/|\z) )
+          # The text of a segment with no special char of the route syntax.
+          (?<literal> [^/\[\]?\\.+*^$(){}|\x60]*+ )
+          # A whole segment: a literal or a plain token.
+          (?<plain> (?:(?&literal)|(?&token))(?=/|\z) )
           # The walk cannot go on one whole segment at a time: this segment is not plain, or the next
           # one starts with an optional part or a quantifier that takes the "/" before it ("/ab/?cd").
           # The type of an optional part may hold "/" ("[a/b:n]?"), as RouteRegexCompiler accepts it.
           (?<loose> /(?:(?!(?&plain))|[^/]*+/(?:[?*+{]|\[[^\]]*+\]\?)) )
         )
         REGEX;
+
+    /**
+     * The leading whole literal segments, at most MAX_DEPTH. The walk stops where the filter
+     * pattern would be loose: at a segment that is not literal, or before a segment that takes the
+     * "/" in front of it ("/ab/?cd" also matches "/abcd", "/ab/[:c]?d" also "/abd").
+     */
+    private const string LITERAL_PREFIX = '`\A(?:(?!(?&loose))/(?&literal)(?=/|\z)){0,' . self::MAX_DEPTH . '}+'
+        . self::PIECES . '`x';
 
     /** @var array<int, string> namespace . path of each route in $filterable, same keys */
     private array $paths = [];
@@ -86,6 +101,12 @@ final class FilterRefineRouteIndex
 
     /** @var array<int, Route> the routes tested on every dispatch, by registration ordinal */
     private array $catchAllRoute = [];
+
+    /** @var array<string, array<int, string>>|null the paths by literal prefix; null until the second search */
+    private ?array $pathsByPrefix = null;
+
+    /** Whether findPossibleRoutes() already read every path once. */
+    private bool $searchedOnce = false;
 
     /** The registration ordinal of the next route; it keys both $filterable and $catchAllRoute. */
     private int $nextOrdinal = 0;
@@ -110,8 +131,69 @@ final class FilterRefineRouteIndex
             return;
         }
 
-        $this->paths[$ordinal] = $route->namespace . $route->originalPath;
+        $path = $route->namespace . $route->originalPath;
+        $this->paths[$ordinal] = $path;
         $this->filterable[$ordinal] = $route;
+        if ($this->pathsByPrefix !== null) {
+            $this->group($ordinal, $path);
+        }
+    }
+
+    /** Adds the path to the group of its literal prefix. */
+    private function group(int $ordinal, string $path): void
+    {
+        $this->pathsByPrefix[self::literalPrefix($path)][$ordinal] = $path;
+    }
+
+    /**
+     * The leading literal segments of a path, at most MAX_DEPTH, each followed by "/": "api/v3/"
+     * for "/api/v3/projects/[i:id]", "" for "/[:lang]/home". A route can match a URI only if this
+     * prefix is also a prefix of the URI segments. A "|" anywhere splits the whole route regex into
+     * alternatives ("/a/x/b|c?" also matches "/"): such a path has no prefix.
+     */
+    private static function literalPrefix(string $path): string
+    {
+        if (str_contains($path, '|')) {
+            return '';
+        }
+
+        // "/api/v3" gives "api/v3/". On a PCRE error the path goes to "", which every URI reads.
+        if (preg_match(self::LITERAL_PREFIX, $path, $m) !== 1 || $m[0] === '') {
+            return '';
+        }
+
+        return substr($m[0], 1) . '/';
+    }
+
+    /**
+     * The paths whose literal prefix is a prefix of the URI segments: only they can match. Groups
+     * the paths by literal prefix on its first call, which is the second search.
+     *
+     * @param list<string> $segments The URI split on "/"; $segments[0] is "".
+     * @param int          $depth    The number of URI segments to read, at most MAX_DEPTH.
+     *
+     * @return array<int, string> The paths keyed by registration ordinal, not in order.
+     */
+    private function pathsWithPrefixOf(array $segments, int $depth): array
+    {
+        if ($this->pathsByPrefix === null) {
+            $this->pathsByPrefix = [];
+            foreach ($this->paths as $ordinal => $path) {
+                $this->group($ordinal, $path);
+            }
+        }
+
+        $paths = $this->pathsByPrefix[''] ?? [];
+        $prefix = '';
+        for ($i = 1; $i <= $depth; $i++) {
+            $prefix .= $segments[$i] . '/';
+            if (isset($this->pathsByPrefix[$prefix])) {
+                // The first group is shared, not copied.
+                $paths = $paths === [] ? $this->pathsByPrefix[$prefix] : $paths + $this->pathsByPrefix[$prefix];
+            }
+        }
+
+        return $paths;
     }
 
     /**
@@ -145,8 +227,18 @@ final class FilterRefineRouteIndex
                 return $this->filterable;
             }
 
+            if ($this->searchedOnce) {
+                $paths = $this->pathsWithPrefixOf($segments, $depth);
+                if ($paths === []) {
+                    return [];
+                }
+            } else {
+                $this->searchedOnce = true;
+                $paths = $this->paths;
+            }
+
             $pattern = self::$patterns[$depth + (int)$longer] ??= self::pattern($depth, $longer);
-            $hits = preg_grep($pattern, substr_replace($this->paths, $key, 0, 0));
+            $hits = preg_grep($pattern, substr_replace($paths, $key, 0, 0));
         }
 
         // preg_grep() stops at the first subject that hits a PCRE limit and returns what it has so far.
@@ -154,7 +246,15 @@ final class FilterRefineRouteIndex
             return $this->filterable;
         }
 
-        return array_intersect_key($this->filterable, $hits);
+        // The groups give the paths out of order; sorting the few hits is cheaper than the paths.
+        ksort($hits);
+        // Walks the hits only: array_intersect_key() would walk every filterable route.
+        $candidates = [];
+        foreach (array_keys($hits) as $ordinal) {
+            $candidates[$ordinal] = $this->filterable[$ordinal];
+        }
+
+        return $candidates;
     }
 
     /**

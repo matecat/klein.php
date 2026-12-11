@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use JsonException;
 use Klein\Exceptions\RoutePathCompilationException;
 use Klein\Klein;
+use Klein\Request;
 use Klein\Routes\Route;
 use Klein\Routes\FilterRefineRouteIndex;
 use Matecat\Tests\Klein\Support\Differential\ReferenceMatcher;
@@ -15,6 +16,7 @@ use Matecat\Tests\Klein\Support\MateCatRouteTable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Throwable;
 
 /**
  * The filter step of the Route FRP Algorithm. The candidates it returns go to the refine step of
@@ -41,7 +43,7 @@ final class FilterRefineRouteIndexTest extends TestCase
         $this->assertSame(['*', '/*', '@^/re/\d+$', '!/login', '/ns*'], self::fullPaths($catchAll));
         // One registration ordinal keys both sets: "/plain" is 4, "/ns/in" is 6.
         $this->assertSame([0, 1, 2, 3, 5], array_keys($catchAll));
-        $candidates = $index->findPossibleRoutes('/ns/in');
+        $candidates = self::search($index, '/ns/in');
         $this->assertSame(['/ns/in'], self::fullPaths($candidates));
         $this->assertSame([6], array_keys($candidates));
     }
@@ -50,7 +52,7 @@ final class FilterRefineRouteIndexTest extends TestCase
     {
         $index = new FilterRefineRouteIndex();
 
-        $this->assertSame([], $index->findPossibleRoutes('/x'));
+        $this->assertSame([], self::search($index, '/x'));
     }
 
     /**
@@ -60,8 +62,91 @@ final class FilterRefineRouteIndexTest extends TestCase
     {
         $index = self::index(['/a/b', '/a/[i:id]', '/x/y', '/a/[*:rest]']);
 
-        $this->assertSame(['/a/b', '/a/[i:id]', '/a/[*:rest]'], self::fullPaths($index->findPossibleRoutes('/a/b')));
-        $this->assertSame([], $index->findPossibleRoutes('/nope'));
+        $this->assertSame(['/a/b', '/a/[i:id]', '/a/[*:rest]'], self::fullPaths(self::search($index, '/a/b')));
+        $this->assertSame([], self::search($index, '/nope'));
+    }
+
+    /**
+     * The candidates come from the group of each literal prefix of the URI ("", "a/", "a/x/"); they
+     * still come in registration order.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function testTheCandidatesOfSeveralPrefixesComeInRegistrationOrder(): void
+    {
+        $index = self::index(['/[:l]/x', '/a/[:y]', '/a/x', '/b/x', '/[:z]/[:w]']);
+
+        $this->assertSame(['/[:l]/x', '/a/[:y]', '/a/x', '/[:z]/[:w]'], self::candidatePaths($index, '/a/x'));
+        $this->assertSame([0, 1, 2, 4], array_keys(self::search($index, '/a/x')));
+    }
+
+    /**
+     * A route added between the first and the second search is grouped with the others; a route
+     * added after the paths are grouped goes to its group.
+     *
+     * @throws InvalidArgumentException
+     */
+    #[DataProvider('searchesBeforeTheNewRoutes')]
+    public function testARouteAddedAfterTheSearchesIsACandidate(int $searches): void
+    {
+        $index = new FilterRefineRouteIndex();
+        $klein = new Klein(routeIndex: $index);
+        $klein->respond(null, '/a/[:x]', static fn() => null);
+        for ($i = 0; $i < $searches; $i++) {
+            $index->findPossibleRoutes('/a/x');
+        }
+        $klein->respond(null, '/a/x', static fn() => null);
+        $klein->respond(null, '/b/x', static fn() => null);
+
+        $this->assertSame(['/a/[:x]', '/a/x'], self::candidatePaths($index, '/a/x'));
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function searchesBeforeTheNewRoutes(): array
+    {
+        return ['one search, not grouped' => [1], 'two searches, grouped' => [2]];
+    }
+
+    /**
+     * The filter compares bytes: a UTF-8 char never holds the byte of "/" or of a special char.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function testUnicodeSegmentsAreCompared(): void
+    {
+        $index = self::index(['/café/[:x]', '/日本/[:city]', '/[:l]/東京', '/日本語/[:city]']);
+
+        $this->assertSame(['/日本/[:city]', '/[:l]/東京'], self::candidatePaths($index, '/日本/東京'));
+        $this->assertSame(['/café/[:x]'], self::candidatePaths($index, '/café/menu'));
+        $this->assertSame([], self::candidatePaths($index, '/cafe/menu'));
+    }
+
+    /**
+     * The route matches the raw REQUEST_URI path: a literal UTF-8 segment needs a UTF-8 URI, while a
+     * param takes a percent-encoded segment and gets it decoded.
+     *
+     * @throws Throwable
+     */
+    public function testUnicodeRoutesDispatch(): void
+    {
+        $dispatch = static function (string $uri): string {
+            $klein = new Klein();
+            $klein->respond('GET', '/café/[:x]', static fn($request) => 'café:' . $request->param('x'));
+            $klein->respond('GET', '/città/[:name]', static fn($request) => 'città:' . $request->param('name'));
+            $klein->onHttpError(static fn(int $code, Klein $k) => $k->response()->body((string)$code));
+
+            $request = new Request([], [], [], ['REQUEST_URI' => $uri, 'REQUEST_METHOD' => 'GET']);
+            $klein->dispatch($request, capture: Klein::DISPATCH_CAPTURE_AND_RETURN);
+            $body = $klein->response()->body();
+
+            return is_string($body) ? $body : '';
+        };
+
+        $this->assertSame('café:menù', $dispatch('/café/menù'));
+        $this->assertSame('città:東京', $dispatch('/città/%E6%9D%B1%E4%BA%AC'));
+        $this->assertSame('404', $dispatch('/caf%C3%A9/menu'));
     }
 
     /**
@@ -129,7 +214,7 @@ final class FilterRefineRouteIndexTest extends TestCase
     public function testARouteTheFilterCannotCompareIsKept(string $path, string $uri): void
     {
         $index = self::index([$path]);
-        $candidates = $index->findPossibleRoutes($uri);
+        $candidates = self::search($index, $uri);
 
         $this->assertSame([$path], self::fullPaths($candidates));
         $this->assertNotNull(ReferenceMatcher::pathMatch(array_values($candidates)[0], $uri));
@@ -189,7 +274,7 @@ final class FilterRefineRouteIndexTest extends TestCase
         (new MateCatRouteTable())->build($index);
 
         $this->assertCount(2, $index->getCatchAllRoute());
-        $this->assertLessThanOrEqual($most, count($index->findPossibleRoutes($uri)));
+        $this->assertLessThanOrEqual($most, count(self::search($index, $uri)));
     }
 
     /**
@@ -281,11 +366,25 @@ final class FilterRefineRouteIndexTest extends TestCase
     }
 
     /**
+     * Searches twice: the first search reads every path, the next ones the paths grouped by literal
+     * prefix. Both must give the same candidates.
+     *
+     * @return array<int, Route>
+     */
+    private static function search(FilterRefineRouteIndex $index, string $uri): array
+    {
+        $first = $index->findPossibleRoutes($uri);
+        self::assertSame($first, $index->findPossibleRoutes($uri));
+
+        return $first;
+    }
+
+    /**
      * @return list<string>
      */
     private static function candidatePaths(FilterRefineRouteIndex $index, string $uri): array
     {
-        return self::fullPaths($index->findPossibleRoutes($uri));
+        return self::fullPaths(self::search($index, $uri));
     }
 
     /**
