@@ -102,6 +102,14 @@ class Route
     protected ?string $name = null;
 
     /**
+     * How many times setName() ran, on any route
+     *
+     * RouteCollection::prepareNamed() compares it with the count of its last build, so a route
+     * named or renamed after that build is keyed again.
+     */
+    private static int $nameChanges = 0;
+
+    /**
      * The regular expression pattern used for matching
      *
      * @type string
@@ -247,6 +255,8 @@ class Route
     /**
      * Set the name
      *
+     * An override must call parent::setName(), or RouteCollection::prepareNamed() keeps stale name keys.
+     *
      * @param ?string $name
      *
      * @return static
@@ -254,7 +264,18 @@ class Route
     public function setName(?string $name = null): static
     {
         $this->name = $name;
+        self::$nameChanges++;
         return $this;
+    }
+
+    /**
+     * How many times setName() ran, on any route
+     *
+     * @return int
+     */
+    public static function nameChanges(): int
+    {
+        return self::$nameChanges;
     }
 
     /**

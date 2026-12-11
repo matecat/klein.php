@@ -32,6 +32,11 @@ class RouteCollection extends DataCollection
     protected bool $isNamePrepared = false;
 
     /**
+     * @var int $preparedNameChanges Route::nameChanges() at the last prepareNamed() build
+     */
+    protected int $preparedNameChanges = 0;
+
+    /**
      * Methods
      */
 
@@ -144,7 +149,8 @@ class RouteCollection extends DataCollection
      */
     public function prepareNamed(): static
     {
-        if ($this->isNamePrepared) {
+        // A route added or named since the last build makes it stale
+        if ($this->isNamePrepared && $this->preparedNameChanges === Route::nameChanges()) {
             return $this;
         }
 
@@ -173,6 +179,7 @@ class RouteCollection extends DataCollection
         // Mark the collection as having processed/normalized named routes so we don't
         // repeat the preparation work on further calls to prepareNamed()
         $this->isNamePrepared = true;
+        $this->preparedNameChanges = Route::nameChanges();
 
         return $this;
     }

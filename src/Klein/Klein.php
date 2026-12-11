@@ -16,6 +16,7 @@ namespace Klein;
 
 use Klein\DataCollection\RouteCollection;
 use Klein\Exceptions\DispatchHaltedException;
+use Klein\Exceptions\DuplicateRouteNameException;
 use Klein\Exceptions\HttpException;
 use Klein\Exceptions\HttpExceptionInterface;
 use Klein\Exceptions\InvalidCallableException;
@@ -211,13 +212,18 @@ class Klein
     }
 
     /**
-     * Returns the route's collection object
+     * Returns the route's collection object, with every named route keyed by its name
+     *
+     * The name keys are built here, not in dispatch(): dispatch never reads them.
+     * The build runs again after a route is added or named, so register the routes first.
      *
      * @return RouteCollection
+     * @throws DuplicateRouteNameException When two different routes have the same name
+     * @throws InvalidArgumentException
      */
     public function routes(): RouteCollection
     {
-        return $this->routes;
+        return $this->routes->prepareNamed();
     }
 
     /**
@@ -385,9 +391,6 @@ class Klein
 
         // Bind our objects to our service
         $this->service->bind($this->request, $this->response);
-
-        // Prepare any named routes
-        $this->routes->prepareNamed();
 
         // Grab some data from the request
         $uri = $this->request->pathname();
@@ -884,12 +887,14 @@ class Klein
      * @return string The generated path string for the named route.
      *
      * @throws OutOfBoundsException If no route exists with the given name.
+     * @throws DuplicateRouteNameException When two different routes have the same name
+     * @throws InvalidArgumentException
      * @throws RuntimeException
      */
     public function getPathFor(string $route_name, ?array $params = null, bool $flatten_regex = true): string
     {
         return RouteRegexCompiler::getPathFor(
-            $this->routes->getOrThrow($route_name, 'No such route with name: ' . $route_name),
+            $this->routes()->getOrThrow($route_name, 'No such route with name: ' . $route_name),
             $params,
             $flatten_regex
         );

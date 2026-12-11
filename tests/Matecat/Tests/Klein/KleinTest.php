@@ -19,6 +19,7 @@ use Klein\App;
 use Klein\DataCollection\DataCollection;
 use Klein\DataCollection\RouteCollection;
 use Klein\Exceptions\DispatchHaltedException;
+use Klein\Exceptions\DuplicateRouteNameException;
 use Klein\Exceptions\HttpExceptionInterface;
 use Klein\Exceptions\UnhandledException;
 use Klein\Klein;
@@ -26,7 +27,6 @@ use Klein\Request;
 use Klein\Response;
 use Klein\Routes\Route;
 use Klein\ServiceProvider;
-use OutOfBoundsException;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Throwable;
 use TypeError;
@@ -83,6 +83,10 @@ class KleinTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
         $this->assertInstanceOf(App::class, $app);
     }
 
+    /**
+     * @throws DuplicateRouteNameException
+     * @throws InvalidArgumentException
+     */
     public function testRoutes(): void
     {
         $routes = $this->klein_app->routes();
@@ -109,6 +113,7 @@ class KleinTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
     }
 
     /**
+     * @throws DuplicateRouteNameException
      * @throws InvalidArgumentException
      */
     public function testRespond(): void
@@ -156,6 +161,8 @@ class KleinTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
      * isolated process tests, unless I run this also in an
      * isolated process
      *
+     * @throws DuplicateRouteNameException
+     * @throws InvalidArgumentException
      */
     #[RunInSeparateProcess]
     public function testWithUsingFileInclude(): void
@@ -206,15 +213,7 @@ class KleinTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
 
         $this->klein_app->routes()->addRoute($route);
 
-        // Make sure it fails if not prepared
-        try {
-            $this->klein_app->getPathFor($test_name);
-        } catch (Exception $e) {
-            $this->assertInstanceOf(OutOfBoundsException::class, $e);
-        }
-
-        $this->klein_app->routes()->prepareNamed();
-
+        // getPathFor() builds the name keys itself
         $returned_path = $this->klein_app->getPathFor($test_name);
 
         $this->assertNotEmpty($returned_path);

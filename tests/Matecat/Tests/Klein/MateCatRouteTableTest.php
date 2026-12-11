@@ -6,6 +6,7 @@ namespace Matecat\Tests\Klein;
 
 use InvalidArgumentException;
 use JsonException;
+use Klein\Exceptions\DuplicateRouteNameException;
 use Klein\Exceptions\LockedResponseException;
 use Matecat\Tests\Klein\Support\MateCatRouteTable;
 use PHPUnit\Framework\TestCase;
@@ -34,6 +35,7 @@ class MateCatRouteTableTest extends TestCase
     }
 
     /**
+     * @throws DuplicateRouteNameException
      * @throws InvalidArgumentException
      * @throws JsonException
      */

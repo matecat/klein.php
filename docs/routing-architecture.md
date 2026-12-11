@@ -273,7 +273,8 @@ dispatch(request?, response?, send?, capture?): void|string
 onError(callback): void                  // Register error handler
 onHttpError(callback): void              // Register HTTP error handler
 afterDispatch(callback): void            // Register post-dispatch callback
-getPathFor(route_name, params?, flatten?): string  // Reverse routing
+getPathFor(route_name, params?, flatten?): string  // Reverse routing; rebuilds the name keys after a route is added or named
+routes(): RouteCollection                // Every route, named ones keyed by name (built here, not in dispatch)
 
 // Convenience aliases
 get(path, callback): Route

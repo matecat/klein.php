@@ -17,6 +17,7 @@ use Klein\ServiceProvider;
 use Klein\Validator;
 use LogicException;
 use Matecat\Tests\Klein\Mocks\MockRequestFactory;
+use OutOfBoundsException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use RuntimeException;
@@ -375,26 +376,105 @@ class SecurityAuditBreakingFixesTest extends AbstractKleinTestCase
     /**
      * @throws Throwable
      */
-    public function testDuplicateRouteNameFailsTheDispatch(): void
+    public function testDuplicateRouteNameFailsTheNameLookup(): void
     {
         $this->klein_app->respond('GET', '/users/[i:id]', fn() => 'users')->setName('profile');
         $this->klein_app->respond('GET', '/admin/[i:id]', fn() => 'admin')->setName('profile');
+
+        $this->dispatchAndReturnOutput(MockRequestFactory::create('/users/1'));
+        $this->assertSame('users', $this->klein_app->response()->body());
 
         $this->expectException(DuplicateRouteNameException::class);
         $this->expectExceptionMessage(
             'Route name "profile" is used by two routes: "/users/[i:id]" and "/admin/[i:id]".'
         );
 
-        $this->klein_app->dispatch(
-            MockRequestFactory::create('/users/1'),
-            null,
-            false,
-            Klein::DISPATCH_CAPTURE_AND_RETURN
-        );
+        $this->klein_app->getPathFor('profile');
     }
 
     /**
-     * A name taken after a first dispatch is refused at the next one.
+     * Dispatch leaves the name keys alone; routes() builds them.
+     *
+     * @throws Throwable
+     */
+    public function testDispatchDoesNotBuildTheRouteNameKeys(): void
+    {
+        $routes = new RouteCollection();
+        $klein = new Klein(routes: $routes);
+        $route = $klein->respond('GET', '/users/[i:id]', fn() => 'users')->setName('profile');
+
+        $klein->dispatch(MockRequestFactory::create('/users/1'), null, false, Klein::DISPATCH_CAPTURE_AND_RETURN);
+
+        $this->assertNull($routes->get('profile'));
+        $this->assertSame($route, $klein->routes()->get('profile'));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testRoutesRefusesDuplicateRouteNames(): void
+    {
+        $this->klein_app->respond('GET', '/users/[i:id]', fn() => 'users')->setName('profile');
+        $this->klein_app->respond('GET', '/admin/[i:id]', fn() => 'admin')->setName('profile');
+
+        $this->expectException(DuplicateRouteNameException::class);
+
+        $this->klein_app->routes();
+    }
+
+    /**
+     * A route named after the name keys were built is keyed at the next lookup.
+     *
+     * @throws Throwable
+     */
+    public function testRouteNamedAfterTheNameKeysWereBuiltIsFound(): void
+    {
+        $route = $this->klein_app->respond('GET', '/users/[i:id]', fn() => 'users');
+        $this->klein_app->routes();
+
+        $route->setName('profile');
+
+        $this->assertSame('/users/7', $this->klein_app->getPathFor('profile', ['id' => '7']));
+    }
+
+    /**
+     * A route renamed after the name keys were built loses its old name.
+     *
+     * @throws Throwable
+     */
+    public function testRouteRenamedAfterTheNameKeysWereBuiltLosesItsOldName(): void
+    {
+        $route = $this->klein_app->respond('GET', '/users/[i:id]', fn() => 'users')->setName('old');
+        $this->assertSame('/users/1', $this->klein_app->getPathFor('old', ['id' => '1']));
+
+        $route->setName('new');
+
+        $this->assertSame('/users/2', $this->klein_app->getPathFor('new', ['id' => '2']));
+        $this->expectException(OutOfBoundsException::class);
+        $this->expectExceptionMessage('No such route with name: old');
+        $this->klein_app->getPathFor('old');
+    }
+
+    /**
+     * A duplicate made by setName() after the name keys were built is still refused.
+     *
+     * @throws Throwable
+     */
+    public function testDuplicateRouteNameSetAfterTheNameKeysWereBuiltIsRefused(): void
+    {
+        $this->klein_app->respond('GET', '/users/[i:id]', fn() => 'users')->setName('profile');
+        $admin = $this->klein_app->respond('GET', '/admin/[i:id]', fn() => 'admin');
+        $this->klein_app->routes();
+
+        $admin->setName('profile');
+
+        $this->expectException(DuplicateRouteNameException::class);
+
+        $this->klein_app->getPathFor('profile', ['id' => '1']);
+    }
+
+    /**
+     * A name taken after the names were prepared is refused at the next prepareNamed().
      *
      * @throws Throwable
      */

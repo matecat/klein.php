@@ -53,6 +53,15 @@ call builds its own headers; before, it shared them with the original.
 `getRegexMatchingParams()` and `routeMatchedAgainstUri()`, are removed. Dispatch keeps the
 match state per call and never read them. Use `spl_object_id($route)` where a route needs an id.
 
+`dispatch()` no longer keys the named routes by their name; `Klein::routes()` and `getPathFor()`
+do it on their first call after a route is added or named. Read named routes through `routes()`,
+as before. Code that kept the collection given to the constructor and read a name from it after a
+dispatch must call `prepareNamed()` on it first. `routes()` and `getPathFor()` now declare
+`DuplicateRouteNameException`, so two routes with one name fail at the first name lookup, often
+inside a request. To fail at startup, call `$klein->routes()` once after registering the routes.
+Each `routes()` call after a route is added rebuilds the name keys, so register the routes with
+`respond()` rather than through `routes()->addRoute()` in a loop.
+
 ### Deprecations
 
 - `Klein\Tree\RadixRouteIndex` is deprecated and kept for one release. To get the old behavior
