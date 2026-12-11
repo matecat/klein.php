@@ -200,7 +200,15 @@ class Route
         // Validate the method (a string such as 'POST', or an array of them) against the HttpMethod enum.
         // Names are case-sensitive: 'get' throws InvalidArgumentException, like any invalid method.
         // Allow null, otherwise expect an array or a string.
-        $this->method = $this->validateMethod($method);
+        // No method, or one valid name, is the common case and is settled here: a method call
+        // per route costs more than the check. validateMethod() handles arrays and the errors.
+        if ($method === null) {
+            $this->method = null;
+        } elseif (is_string($method) && HttpMethod::tryFrom($method) !== null) {
+            $this->method = $method;
+        } else {
+            $this->method = $this->validateMethod($method);
+        }
 
         // Peek at the first two characters of the compiled path string, if present.
         // These are used to detect negation "!" and custom-regex "@" prefixes.
@@ -240,13 +248,17 @@ class Route
 
         // Normalize/compile the incoming path into a fully qualified path or regex,
         // based on the current namespace and special syntaxes (e.g., "@regex", "!@negated-regex", or NULL_PATH_VALUE).
-        $this->processedPath = RouteRegexCompiler::processPathString(
-            $this->namespace,
-            $path ?? self::NULL_PATH_VALUE,
-            $this->isNegated,
-            $this->isCustomRegex,
-            $this->isNegatedCustomRegex
-        );
+        // A plain route (not negated, no custom regex, not a namespaced "*") is the namespace
+        // followed by the path: build it here, since the call per route costs more than the join.
+        $this->processedPath = ($this->isNegated || $this->isCustomRegex || $this->isNamespaceCatchAll)
+            ? RouteRegexCompiler::processPathString(
+                $this->namespace,
+                $path ?? self::NULL_PATH_VALUE,
+                $this->isNegated,
+                $this->isCustomRegex,
+                $this->isNegatedCustomRegex
+            )
+            : $this->namespace . ($path ?? self::NULL_PATH_VALUE);
 
         $this->path = ltrim($this->processedPath, '^/');
     }
