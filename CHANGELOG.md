@@ -13,6 +13,7 @@
 ### Features
 
 - **Breaking.** The default route index is now `Klein\Tree\FilterRefineRouteIndex`, the route index of the Route FRP Algorithm (Filter-and-Refine Principle). One `preg_grep()` keeps the routes whose path can match the URI, then each of them is tested as before. Every route whose path matches is found, so all the matching routes run, in registration order, as in upstream klein. Registration plus one dispatch of the MateCat route table costs less than with the radix index. See "Behavior changes" for what an app can see, and `UPGRADING.md` for the way back.
+- `Klein::respond()` accepts `Klein\HttpMethod` cases as the method, alone or in a list mixed with names: `respond(HttpMethod::GET, ...)`, `respond([HttpMethod::PUT, 'PATCH'], ...)`. `respond()` turns them into names, so `AbstractRouteFactory::build()` and `Route` keep their string signatures and a custom route factory needs no change. Strings work as before.
 
 ### Fixes
 

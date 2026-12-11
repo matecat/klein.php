@@ -305,9 +305,13 @@ class Klein
      * $router->respond('POST', '/endpoint', function() {
      *     echo 'this also works!!!!';
      * });
+     * $router->respond(HttpMethod::POST, '/endpoint', function() {
+     *     echo 'the enum works too';
+     * });
      * </code>
      *
-     * @param string|string[]|null $method HTTP Method to match
+     * @param HttpMethod|string|array<HttpMethod|string>|null $method HTTP Method to match: an HttpMethod
+     *                                                                case or an uppercase name, or a list of them
      * @param string|null $path Route URI path to match
      * @param callable|null $callback Callable callback method to execute on route match
      *
@@ -315,10 +319,25 @@ class Klein
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      */
-    public function respond(string|array|null $method = null, ?string $path = '*', ?callable $callback = null): Route
-    {
+    public function respond(
+        HttpMethod|string|array|null $method = null,
+        ?string $path = '*',
+        ?callable $callback = null
+    ): Route {
         if (!is_callable($callback)) {
             throw new InvalidCallableException(gettype($callback));
+        }
+
+        // The route factory takes method names: turn enum cases into their values (the uppercase
+        // names) here, so a custom AbstractRouteFactory keeps its string signature.
+        if ($method instanceof HttpMethod) {
+            $method = $method->value;
+        } elseif (is_array($method)) {
+            $names = [];
+            foreach ($method as $m) {
+                $names[] = $m instanceof HttpMethod ? $m->value : $m;
+            }
+            $method = $names;
         }
 
         $route = $this->routeFactory->build($callback, $path ?? '*', $method);

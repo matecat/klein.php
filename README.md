@@ -72,17 +72,24 @@ $klein->respond(path: '/[:name]', callback: function ($request) {
 
 HTTP methods are case-sensitive (RFC 9110, section 9.1). A route accepts only the uppercase
 names: `respond('get', ...)` throws `InvalidArgumentException`, and a request sent with the
-method `get` matches no `GET` route.
+method `get` matches no `GET` route. Pass a `Klein\HttpMethod` case as the method: the case
+is always right, and the IDE and PHPStan flag a typo such as `HttpMethod::GETT`.
 
 ```php
-$klein->respond(method: 'GET', path: '/posts', callback: $callback);
-$klein->respond('POST', '/posts', $callback);
-$klein->respond('PUT', '/posts/[i:id]', $callback);
-$klein->respond('DELETE', '/posts/[i:id]', $callback);
-$klein->respond('OPTIONS', null, $callback);
+use Klein\HttpMethod;
+
+$klein->respond(method: HttpMethod::GET, path: '/posts', callback: $callback);
+$klein->respond(HttpMethod::POST, '/posts', $callback);
+$klein->respond(HttpMethod::PUT, '/posts/[i:id]', $callback);
+$klein->respond(HttpMethod::DELETE, '/posts/[i:id]', $callback);
+$klein->respond(HttpMethod::OPTIONS, null, $callback);
 
 // To match multiple request methods:
-$klein->respond(array('POST','GET'), $route, $callback);
+$klein->respond([HttpMethod::POST, HttpMethod::GET], $route, $callback);
+
+// A plain uppercase string works too, alone or mixed with cases
+$klein->respond('GET', '/about', $callback);
+$klein->respond([HttpMethod::PUT, 'PATCH'], '/posts/[i:id]', $callback);
 
 // Or you might want to handle the requests in the same place
 $klein->respond(path: '/posts/[create|edit:action]?/[i:id]?', callback: function ($request, $response) {

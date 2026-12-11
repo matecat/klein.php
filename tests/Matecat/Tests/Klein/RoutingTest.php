@@ -19,6 +19,7 @@ use Klein\Exceptions\DispatchHaltedException;
 use Klein\Exceptions\HttpException;
 use Klein\Exceptions\RoutePathCompilationException;
 use Klein\Exceptions\UnhandledException;
+use Klein\HttpMethod;
 use Klein\Klein;
 use Klein\Request;
 use Klein\Response;
@@ -2782,6 +2783,41 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
         $this->assertSame(['get'], $ran);
         $this->assertSame('405 Method Not Allowed', $this->klein_app->response()->status()->getFormattedString());
         $this->assertSame('GET, POST', $this->klein_app->response()->headers()->get('Allow'));
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    public function testRespondAcceptsHttpMethodCases(): void
+    {
+        $ran = [];
+        $single = $this->klein_app->respond(HttpMethod::GET, '/', function () use (&$ran): void {
+            $ran[] = 'get';
+        });
+        $list = $this->klein_app->respond([HttpMethod::PUT, 'POST'], '/', function () use (&$ran): void {
+            $ran[] = 'put-post';
+        });
+
+        $this->assertSame('GET', $single->method);
+        $this->assertSame(['PUT', 'POST'], $list->method);
+
+        $this->klein_app->dispatch(MockRequestFactory::create('/', 'GET'));
+        $this->klein_app->dispatch(MockRequestFactory::create('/', 'PUT'));
+        $this->klein_app->dispatch(MockRequestFactory::create('/', 'POST'));
+        $this->assertSame(['get', 'put-post', 'put-post'], $ran);
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    public function testRespondRefusesAMethodListEntryThatIsNeitherACaseNorAName(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Invalid HTTP method array structure');
+
+        /** @phpstan-ignore argument.type (the invalid entry is the point of the test) */
+        $this->klein_app->respond([HttpMethod::GET, 42], '/', function (): void {
+        });
     }
 
 }
