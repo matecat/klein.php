@@ -49,6 +49,10 @@ must call `$this->headers()` instead, and the constructor no longer sets it. The
 come from the server vars given to the constructor. A clone made before the first `headers()`
 call builds its own headers; before, it shared them with the original.
 
+`Route::$hash` and the methods deprecated in 3.4.0, `Route::setRouteMatchedAgainstUri()`,
+`getRegexMatchingParams()` and `routeMatchedAgainstUri()`, are removed. Dispatch keeps the
+match state per call and never read them. Use `spl_object_id($route)` where a route needs an id.
+
 ### Deprecations
 
 - `Klein\Tree\RadixRouteIndex` is deprecated and kept for one release. To get the old behavior

@@ -163,8 +163,8 @@ These are past measurements, taken before 4.0.0 removed `RadixRouteIndex` (the 3
 
 The `Route` class was heavily refactored from v2:
 
-- **`readonly` properties**: `$namespace`, `$callback`, `$path`, `$originalPath`, `$method`, `$countMatch`, `$isNegated`, `$isCustomRegex`, `$isNegatedCustomRegex`, `$isDynamic`, `$isNamespaceCatchAll`, `$hash`
-- **No match state on the route**: `Klein::dispatch()` keeps the matched routes and their params per dispatch call. `Route::setRouteMatchedAgainstUri()` and the per-URI state it stores are deprecated: that state was never reset, so it leaked from one dispatch to the next.
+- **`readonly` properties**: `$namespace`, `$callback`, `$path`, `$originalPath`, `$method`, `$countMatch`, `$isNegated`, `$isCustomRegex`, `$isNegatedCustomRegex`, `$isDynamic`, `$isNamespaceCatchAll`
+- **No match state on the route**: `Klein::dispatch()` keeps the captured params per dispatch call, keyed by the ordinal the route index gives every route. 4.0.0 removed `Route::setRouteMatchedAgainstUri()`, `getRegexMatchingParams()`, `routeMatchedAgainstUri()` and `Route::$hash`: the per-URI state they stored was never reset, so it leaked from one dispatch to the next.
 - **Method validation via enum**: `HttpMethod::tryFrom()` validates at construction, not dispatch
 - **Construction-time path analysis**: `$isDynamic`, `$isCustomRegex`, `$isNegated` all computed once, checked cheaply at dispatch
 

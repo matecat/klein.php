@@ -405,7 +405,8 @@ class Klein
         ob_start();
         $this->outputBufferLevel = ob_get_level();
 
-        // Per-dispatch match state: route hash => captured regex params.
+        // Per-dispatch match state: route ordinal (the key the route index gives every route)
+        // => captured regex params.
         // Kept local to this call so that no match result can survive into a later
         // dispatch (long-running workers reuse the same Klein instance).
         $matchedParams = [];
@@ -420,7 +421,7 @@ class Klein
 
             $routes = $this->filterMatchingRoutes($uri, $requestMethod, $matchedParams);
 
-            foreach ($routes as $route) {
+            foreach ($routes as $ordinal => $route) {
                 // Are we skipping any matches?
                 if ($skipRemaining > 0) {
                     $skipRemaining--;
@@ -428,9 +429,9 @@ class Klein
                 }
 
                 // The route matched both path (negation already applied) and method in this dispatch.
-                if (isset($matchedParams[$route->hash])) {
+                if (isset($matchedParams[$ordinal])) {
                     // If the pattern captured params, decode per RFC 3986 and merge into request.
-                    if (!empty($matchedParams[$route->hash])) {
+                    if (!empty($matchedParams[$ordinal])) {
                         // RFC 3986: decode percent-encoded octets without converting '+' to space.
                         // Only merge string-keyed (named) captures; numeric keys are positional
                         // regex groups (full match, unnamed groups) and not meaningful named params.
@@ -438,7 +439,7 @@ class Klein
                         // a GET or POST param with the same name, or the value set by an earlier
                         // route, stays visible.
                         $paramsNamed = $this->request->paramsNamed()->all();
-                        foreach ($matchedParams[$route->hash] as $key => $value) {
+                        foreach ($matchedParams[$ordinal] as $key => $value) {
                             if (is_numeric($key) || $value === null) {
                                 continue;
                             }
@@ -745,7 +746,7 @@ class Klein
      *
      * @param string $uri The URI to be matched against the routes.
      * @param string $requestMethod
-     * @param array<string, array<int|string, string|null>> $matchedParams Filled with route hash => captured
+     * @param array<int, array<int|string, string|null>> $matchedParams Filled with route ordinal => captured
      *                                                                params for every route whose path AND
      *                                                                method both match this request.
      * @return Route[] An associative array of route objects that match the given URI
@@ -767,6 +768,7 @@ class Klein
          */
         $acceptPathMatch = function (
             Route $route,
+            int $ordinal,
             bool $matched,
             array $params
         ) use (
@@ -786,14 +788,14 @@ class Klein
             // (supports arrays of methods and special HEAD/GET handling). It is checked only
             // after the path matched, so the routes rejected by path skip this work.
             if ($this->matchesMethod($requestMethod, $route->method)) {
-                $matchedParams[$route->hash] = $params;
+                $matchedParams[$ordinal] = $params;
             }
 
             return true;
         };
 
         // Keep the index candidates whose PATH matches the incoming $uri.
-        $pathFilter = function ($route) use ($uri, $acceptPathMatch) {
+        $pathFilter = function (Route $route, int $ordinal) use ($uri, $acceptPathMatch) {
             // If the route is NOT dynamic (i.e., it has no parameter placeholders like [id]),
             // we consider it a valid/eligible match immediately without compiling a regex.
             // Negated routes are never index candidates: the index stores them as catch-alls.
@@ -808,13 +810,13 @@ class Klein
                     $route->originalPath === $uri;
             }
 
-            return $acceptPathMatch($route, $matched, $params);
+            return $acceptPathMatch($route, $ordinal, $matched, $params);
         };
 
         // The index returns every route whose path can match the URI (and may return some that
         // cannot). Keep every candidate whose PATH matches. The method is checked only after the
         // path matched: a route that matches the path with another method is kept and leads to a 405.
-        $pathMatches = array_filter($this->routeIndex->findPossibleRoutes($uri), $pathFilter);
+        $pathMatches = array_filter($this->routeIndex->findPossibleRoutes($uri), $pathFilter, ARRAY_FILTER_USE_BOTH);
 
         // Fetch the routes the filter does not cover; they are tested on every dispatch.
         $catchAllRoutes = $this->routeIndex->getCatchAllRoute();
@@ -823,24 +825,25 @@ class Klein
         // 2) are marked as matched for this URI (recording no regex params for catch-alls).
         $catchAllRoutes = array_filter(
             $catchAllRoutes,
-            function ($route) use ($uri, $requestMethod, &$matchedParams, $acceptPathMatch) {
+            function (Route $route, int $ordinal) use ($uri, $requestMethod, &$matchedParams, $acceptPathMatch) {
                 if ($route->isCustomRegex || $route->isNamespaceCatchAll || $route->isNegated) {
                     // Test the route's compiled regex against the URI and capture params if it matches.
                     // Same path rule as the index candidates: a plain route needs a match, a negated
                     // ("!/path" or "!@regex") route needs a non-match.
                     $matched = (bool)preg_match($route->getCompiledRegex(), $uri, $params, PREG_UNMATCHED_AS_NULL);
 
-                    return $acceptPathMatch($route, $matched, $params);
+                    return $acceptPathMatch($route, $ordinal, $matched, $params);
                 }
 
                 // matchesMethod(...) returns true if $requestMethod is permitted by $route->method
                 // (supports arrays of methods and special HEAD/GET handling).
                 $methodMatches = $this->matchesMethod($requestMethod, $route->method);
                 if ($methodMatches) {
-                    $matchedParams[$route->hash] = [];
+                    $matchedParams[$ordinal] = [];
                 }
                 return $methodMatches;
-            }
+            },
+            ARRAY_FILTER_USE_BOTH
         );
 
         // klein.php dispatches matched routes in the order they were registered: a catch-all

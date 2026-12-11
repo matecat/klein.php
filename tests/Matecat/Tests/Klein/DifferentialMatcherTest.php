@@ -245,7 +245,7 @@ final class DifferentialMatcherTest extends TestCase
         }
 
         $filter = Closure::bind(
-            /** @return array{array<Route>, array<string, array<int|string, string|null>>} */
+            /** @return array{array<int, Route>, array<int, array<int|string, string|null>>} */
             function (string $uri): array {
                 $params = [];
                 $matched = $this->filterMatchingRoutes($uri, 'GET', $params);
@@ -258,12 +258,12 @@ final class DifferentialMatcherTest extends TestCase
         assert($filter instanceof Closure);
 
         return static function (string $uri) use ($filter, $ordinals): array {
-            /** @var array{array<Route>, array<string, array<int|string, string|null>>} $result */
+            /** @var array{array<int, Route>, array<int, array<int|string, string|null>>} $result */
             $result = $filter($uri);
             [$matched, $params] = $result;
             $out = [];
-            foreach ($matched as $route) {
-                $out[$ordinals[spl_object_id($route)]] = ReferenceMatcher::namedParams($params[$route->hash] ?? []);
+            foreach ($matched as $key => $route) {
+                $out[$ordinals[spl_object_id($route)]] = ReferenceMatcher::namedParams($params[$key] ?? []);
             }
 
             return $out;

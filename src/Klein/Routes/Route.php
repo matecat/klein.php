@@ -149,24 +149,6 @@ class Route
     public readonly bool $isNamespaceCatchAll;
 
     /**
-     * A regular expression pattern used for matching parameters
-     *
-     * @var array<string,string[]>
-     */
-    private array $regexMatchingParams = [];
-
-    /**
-     * Indicates whether the route is matched
-     * @var array<string, static>
-     */
-    private array $routeMatched = [];
-
-    /**
-     * @var string
-     */
-    public readonly string $hash;
-
-    /**
      * Constructor
      *
      * @param callable $callback
@@ -186,7 +168,6 @@ class Route
         ?string $name = null
     ) {
         // Initialize some properties (do not use setter and getter, for fast access use public readonly properties)
-        $this->hash = hrtime(true) . '.' . spl_object_hash($this);
         $this->callback = $callback;
         $this->namespace = $namespace ?? '';
         $this->name = $name;
@@ -298,61 +279,6 @@ class Route
         $this->regex = $this->compileRegexp();
         $this->isCompiled = true;
         return $this->regex;
-    }
-
-    /**
-     * Sets the route match status against a specified URI and stores the captured parameters.
-     *
-     * This method attempts to record the parameters captured by the route's regex and marks the URI
-     * as matched. The `regexMatchingParams` property is readonly and can only be set once per instance.
-     * Later attempts to reset this property are silently ignored, ensuring the initial match remains.
-     *
-     * @param string[] $regexMatchingParams The parameters captured by the route's regex.
-     * @param string $uri The URI that matches the route.
-     * @return static Returns the current instance for method chaining.
-     *
-     * @deprecated Klein::dispatch() keeps match state per dispatch and no longer reads it from
-     *             the Route. State stored here is never reset and is shared by every dispatch.
-     */
-    public function setRouteMatchedAgainstUri(array $regexMatchingParams, string $uri): static
-    {
-        // Combine the hash and the URI to form a unique key for the route.
-        // We could do a method for this, but this is a faster way to do it.
-        $hashPerUri = $this->hash . '|' . $uri;
-
-        // Attempt to record the params captured by the route's regex and mark this URI as matched.
-        $this->regexMatchingParams[$hashPerUri] = $regexMatchingParams;
-        $this->routeMatched[$hashPerUri] = $this;
-
-        return $this; // allow chaining
-    }
-
-    /**
-     * @return string[]
-     *
-     * @deprecated Klein::dispatch() keeps match state per dispatch and no longer reads it from
-     *             the Route. State stored here is never reset and is shared by every dispatch.
-     */
-    public function getRegexMatchingParams(string $uri): array
-    {
-        return $this->regexMatchingParams[$this->hash . '|' . $uri] ?? [];
-    }
-
-    /**
-     * Retrieves the matched route information.
-     *
-     * Returns an array containing details about the matched route,
-     * typically including relevant route parameters and metadata.
-     *
-     * @param string $uri
-     * @return bool
-     *
-     * @deprecated Klein::dispatch() keeps match state per dispatch and no longer reads it from
-     *             the Route. State stored here is never reset and is shared by every dispatch.
-     */
-    public function routeMatchedAgainstUri(string $uri): bool
-    {
-        return (bool)($this->routeMatched[$this->hash . '|' . $uri] ?? false);
     }
 
     /**
