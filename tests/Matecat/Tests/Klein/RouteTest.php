@@ -211,6 +211,28 @@ class RouteTest extends AbstractKleinTestCase
     }
 
     /**
+     * Method names are case-sensitive: "get" is not GET.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function testLowercaseMethodIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Invalid HTTP method: get (methods are case-sensitive)');
+        new Route($this->getTestCallable(), "", "get");
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    public function testLowercaseMethodInArrayIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Invalid HTTP method: post (methods are case-sensitive)');
+        new Route($this->getTestCallable(), "", ["GET", "post"]);
+    }
+
+    /**
      * @throws InvalidArgumentException
      */
     public function testIncorrectMethodArrayNumbers(): void

@@ -83,6 +83,11 @@ and relies on their order in `routes()` must call `$klein->routes()->addRoute()`
 read the routes through `routes()`. An `addRoute()` override sees them only when `merge()` adds
 them one by one, which it does once the name keys are built.
 
+Route methods are case-sensitive, like the request method since 3.2.0. `respond()` and
+`new Route()` accept only the uppercase names: `respond('get', '/posts', $cb)` and
+`respond(['GET', 'post'], ...)` throw `InvalidArgumentException` ("Invalid HTTP method: get (methods
+are case-sensitive)"). Before, Klein uppercased them. Write `respond('GET', '/posts', $cb)`.
+
 ### Deprecations
 
 - `Klein\Tree\RadixRouteIndex` is deprecated and kept for one release. To get the old behavior
@@ -101,6 +106,19 @@ $klein = new Klein(radixRouteIndex: new \Klein\Tree\RadixRouteIndex());
 
 ### Behavior Changes
 
+- The request method is matched case-sensitively (RFC 9110, section 9.1). Up to 3.1.0 Klein
+  compared it with `strcasecmp()`.
+  - A request method `get` (raw `$_SERVER['REQUEST_METHOD']`, or a `Request` built by hand) runs no
+    `GET` route and answers 404, or 405 when the path matches. The `OPTIONS` and `HEAD` handling
+    reads the uppercase names only.
+  - The method override (`X-HTTP-Method-Override` header, `_method` param) runs only when the
+    request method is exactly `POST`. The override value itself is uppercased.
+  - In 3.x the method given to `respond()` is still uppercased: `respond('get', ...)` registers a
+    `GET` route. 4.0.0 refuses it (see "3.x to 4.0.0").
+  - Apache answers 501 and nginx 400 to a lowercase method, so PHP never sees it behind them. A Go
+    server such as FrankenPHP or RoadRunner passes it through: uppercase it before `dispatch()`
+    if your clients send it, for example
+    `$_SERVER['REQUEST_METHOD'] = strtoupper($_SERVER['REQUEST_METHOD']);`.
 - The execution order of the route callbacks is no more guaranteed to be the same as the order in which they were registered when mixing catch all routes and routes with specified paths.
   - The `HeaderDataCollection` class now uses `ucwords()` sanitization
      Underscores are not allowed in the header field names since 

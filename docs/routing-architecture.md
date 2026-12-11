@@ -43,7 +43,7 @@ Request URI ─┐
              └─ For each candidate:
                   ├─ Static route? → direct string comparison (NO regex)
                   ├─ Dynamic route? → compile regex (lazy, cached) → preg_match
-                  ├─ Method match? → matchesMethod() with HEAD/GET special handling
+                  ├─ Method match? → matchesMethod(): exact, case-sensitive, with HEAD/GET special handling
                   └─ Record params, mark matched
                   
              Combined: tree_candidates + catch_all_routes → iterate → dispatch callbacks
@@ -276,7 +276,7 @@ afterDispatch(callback): void            // Register post-dispatch callback
 getPathFor(route_name, params?, flatten?): string  // Reverse routing; reads the name keys routes() builds
 routes(): RouteCollection                // Every route, named ones keyed by name; respond() routes join the collection here
 
-// Convenience aliases
+// Convenience aliases (they pass the HttpMethod name, so the case is always right)
 get(path, callback): Route
 post(path, callback): Route
 put(path, callback): Route
@@ -307,7 +307,7 @@ param(key, default?): mixed       // Get any parameter
 isSecure(): bool                  // HTTPS check
 ip(): string                      // Client IP
 uri(): string                     // Request URI
-method(): string                  // HTTP method (alias: httpMethod())
+httpMethod(is?, allow_override?): string|bool  // HTTP method as sent, or a case-insensitive check against $is
 pathname(): string                // URI path without query string
 ```
 

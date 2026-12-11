@@ -460,11 +460,14 @@ class Request
     /**
      * Gets the request method or checks it against $is
      *
+     * The method is returned as the server sent it; Klein matches routes on it case-sensitively.
+     * The check against $is ignores case.
+     *
      * <code>
      * // POST request example
-     * $request->method() // returns 'POST'
-     * $request->method('post') // returns true
-     * $request->method('get') // returns false
+     * $request->httpMethod() // returns 'POST'
+     * $request->httpMethod('post') // returns true
+     * $request->httpMethod('get') // returns false
      * </code>
      *
      * @param string|null $is The method to check the current request method against

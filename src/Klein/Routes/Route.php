@@ -197,10 +197,9 @@ class Route
         // set countMatch to true only when it is not the sentinel NULL_PATH_VALUE.
         $this->countMatch = $count_match ?? ($path ?? self::NULL_PATH_VALUE) !== static::NULL_PATH_VALUE;
 
-        // If a single HTTP method string was provided (e.g., 'get' or 'POST'),
-        // normalize and validate it against the HttpMethod enum (returns the enum name like 'GET').
-        // Throws InvalidArgumentException if it's not a valid method.
-        // Allow null, otherwise expect an array or a string
+        // Validate the method (a string such as 'POST', or an array of them) against the HttpMethod enum.
+        // Names are case-sensitive: 'get' throws InvalidArgumentException, like any invalid method.
+        // Allow null, otherwise expect an array or a string.
         $this->method = $this->validateMethod($method);
 
         // Peek at the first two characters of the compiled path string, if present.
@@ -344,12 +343,15 @@ class Route
     }
 
     /**
-     * Validates and normalizes HTTP method(s) using the HttpMethod enum.
+     * Validates HTTP method(s) against the HttpMethod enum.
      *
-     * @param string|string[]|null $method The HTTP method(s) to validate and normalize.
-     * @return string|string[]|null Uppercase validated method(s), or null if unconstrained.
+     * Method names are case-sensitive (RFC 9110, section 9.1): only the uppercase names are valid,
+     * so "get" throws.
      *
-     * @throws InvalidArgumentException If any method string is not a valid HTTP method.
+     * @param string|string[]|null $method The HTTP method(s) to validate.
+     * @return string|string[]|null The method for a string, a list of methods for an array, or null if unconstrained.
+     *
+     * @throws InvalidArgumentException If any method string is not a valid uppercase HTTP method.
      */
     private function validateMethod(string|array|null $method): string|array|null
     {
@@ -357,25 +359,31 @@ class Route
             return null;
         }
 
-        // Single method string — one enum lookup, zero allocations
+        // Single method string: one enum lookup, zero allocations
         if (is_string($method)) {
-            return (HttpMethod::tryFrom(strtoupper($method))
-                ?? throw new InvalidArgumentException("Invalid HTTP method: $method"))->value;
+            return self::validMethodName($method);
         }
 
-        // Array of methods — validate each element via the enum
+        // Array of methods: validate each element via the enum
         $out = [];
         /** @var string|mixed $m */
         foreach ($method as $m) {
             if (!is_string($m)) {
                 throw new InvalidArgumentException('Invalid HTTP method array structure');
             }
-            $upper = strtoupper($m);
-            $out[] = (HttpMethod::tryFrom($upper)
-                ?? throw new InvalidArgumentException("Invalid HTTP method: $m"))->value;
+            $out[] = self::validMethodName($m);
         }
 
         return $out;
+    }
+
+    /**
+     * @throws InvalidArgumentException If the name is not a valid uppercase HTTP method.
+     */
+    private static function validMethodName(string $method): string
+    {
+        return (HttpMethod::tryFrom($method)
+            ?? throw new InvalidArgumentException("Invalid HTTP method: $method (methods are case-sensitive)"))->value;
     }
 
     /**

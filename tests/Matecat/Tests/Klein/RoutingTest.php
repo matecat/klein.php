@@ -2718,7 +2718,7 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
     /**
      * @throws InvalidArgumentException
      */
-    public function testHeadMethodsCaseInsensitive(): void
+    public function testHeadRequestRunsTheHeadAndGetRoutes(): void
     {
         $test_strings = [
             'oh, hello',
@@ -2728,21 +2728,21 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
         $test_result = null;
 
         $this->klein_app->respond(
-            ['get', 'HEAD'],
+            ['GET', 'HEAD'],
             null,
             function ($request, $response) use ($test_strings, &$test_result): void {
                 $test_result .= $test_strings[0];
             }
         );
         $this->klein_app->respond(
-            'get',
+            'GET',
             '/',
             function ($request, $response) use ($test_strings, &$test_result): void {
                 $test_result .= $test_strings[1];
             }
         );
         $this->klein_app->respond(
-            'post',
+            'POST',
             '/',
             function ($request, $response) use (&$test_result): void {
                 $test_result .= 'nope';
@@ -2750,13 +2750,38 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
         );
 
         $this->klein_app->dispatch(
-            MockRequestFactory::create('/', 'head')
+            MockRequestFactory::create('/', 'HEAD')
         );
 
         $this->assertSame(
             implode('', $test_strings),
             $test_result
         );
+    }
+
+    /**
+     * The request method is compared as sent: "get" matches no GET route.
+     * A raw Request is used here: MockRequestFactory uppercases the method.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function testRequestMethodIsMatchedCaseSensitively(): void
+    {
+        $ran = [];
+        $this->klein_app->respond('GET', '/', function () use (&$ran): void {
+            $ran[] = 'get';
+        });
+        $this->klein_app->respond(['POST'], '/', function () use (&$ran): void {
+            $ran[] = 'post';
+        });
+
+        $this->klein_app->dispatch(new Request([], [], [], ['REQUEST_URI' => '/', 'REQUEST_METHOD' => 'GET']));
+        $this->assertSame(['get'], $ran);
+
+        $this->klein_app->dispatch(new Request([], [], [], ['REQUEST_URI' => '/', 'REQUEST_METHOD' => 'get']));
+        $this->assertSame(['get'], $ran);
+        $this->assertSame('405 Method Not Allowed', $this->klein_app->response()->status()->getFormattedString());
+        $this->assertSame('GET, POST', $this->klein_app->response()->headers()->get('Allow'));
     }
 
 }

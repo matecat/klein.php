@@ -698,9 +698,10 @@ class Klein
      * Determines if the incoming HTTP method matches the method(s) defined by a route.
      *
      * This method checks if the HTTP request method corresponds to the allowed method(s)
-     * for the given route. It supports case-insensitive comparisons, handles multiple
-     * allowed methods, and considers special cases like treating HEAD requests as
-     * matching routes that declare either HEAD or GET.
+     * for the given route. The comparison is exact and case-sensitive (RFC 9110, section 9.1):
+     * Route accepts only uppercase method names, and the request method is compared as the server
+     * sent it, so a request method "get" matches no route. It handles multiple allowed methods,
+     * and treats a HEAD request as matching routes that declare either HEAD or GET.
      *
      * @param string $requestMethod The HTTP method of the incoming request.
      * @param mixed $routeMethod The HTTP method(s) defined by the route. Can be a string,
@@ -720,7 +721,7 @@ class Klein
         // If the route defines multiple allowed methods (e.g., ['GET', 'POST'])
         if (is_array($routeMethod)) {
             foreach ($routeMethod as $candidate) {
-                // Exact, case-insensitive match (e.g., GET === get)
+                // Exact, case-sensitive match: "GET" matches "GET", never "get"
                 if ($candidate === $requestMethod) {
                     return true;
                 }
@@ -742,7 +743,7 @@ class Klein
             return true;
         }
 
-        // Single method declared: exact, case-insensitive match
+        // Single method declared: exact, case-sensitive match
         if ($requestMethod == $routeMethod) {
             return true;
         }

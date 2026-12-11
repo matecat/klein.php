@@ -70,6 +70,10 @@ $klein->respond(path: '/[:name]', callback: function ($request) {
 
 *Example 3* - [So RESTful](http://bit.ly/g93B1s)
 
+HTTP methods are case-sensitive (RFC 9110, section 9.1). A route accepts only the uppercase
+names: `respond('get', ...)` throws `InvalidArgumentException`, and a request sent with the
+method `get` matches no `GET` route.
+
 ```php
 $klein->respond(method: 'GET', path: '/posts', callback: $callback);
 $klein->respond('POST', '/posts', $callback);
@@ -335,8 +339,8 @@ $request->
     userAgent()                         // Get the request user agent
     uri()                               // Get the request URI
     pathname()                          // Get the request pathname
-    method()                            // Get the request method
-    method($method)                     // Check if the request method is $method, i.e. method('post') => true
+    httpMethod()                        // Get the request method
+    httpMethod($method)                 // Check if the request method is $method, i.e. httpMethod('post') => true
     query($key, $value = null)          // Get, add to, or modify the current query string
     <param>                             // Get / Set (if assigned a value) a request parameter
 
