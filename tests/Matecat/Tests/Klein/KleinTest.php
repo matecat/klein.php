@@ -27,6 +27,7 @@ use Klein\Request;
 use Klein\Response;
 use Klein\Routes\Route;
 use Klein\ServiceProvider;
+use OutOfBoundsException;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Throwable;
 use TypeError;
@@ -225,6 +226,24 @@ class KleinTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
 
         $this->expectException(DuplicateRouteNameException::class);
         $this->klein_app->getPathFor('a');
+    }
+
+    /**
+     * getPathFor() finds a route by its name only: the object hash that keys an unnamed route is no name.
+     *
+     * @throws DuplicateRouteNameException
+     * @throws InvalidArgumentException
+     * @throws RuntimeException
+     */
+    public function testGetPathForRefusesTheObjectHashOfAnUnnamedRoute(): void
+    {
+        $route = $this->klein_app->respond('GET', '/unnamed', $this->getTestCallable());
+        $hash = spl_object_hash($route);
+        $this->assertSame($route, $this->klein_app->routes()->get($hash));
+
+        $this->expectException(OutOfBoundsException::class);
+        $this->expectExceptionMessage('No such route with name: ' . $hash);
+        $this->klein_app->getPathFor($hash);
     }
 
     public function testWith(): void

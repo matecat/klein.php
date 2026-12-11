@@ -910,11 +910,14 @@ class Klein
      */
     public function getPathFor(string $route_name, ?array $params = null, bool $flatten_regex = true): string
     {
-        return RouteRegexCompiler::getPathFor(
-            $this->routes()->getOrThrow($route_name, 'No such route with name: ' . $route_name),
-            $params,
-            $flatten_regex
-        );
+        $error = 'No such route with name: ' . $route_name;
+        $route = $this->routes()->getOrThrow($route_name, $error);
+        // The name keys hold an unnamed route under its object hash: only a route's own name finds it
+        if ($route->getName() !== $route_name) {
+            throw new OutOfBoundsException($error);
+        }
+
+        return RouteRegexCompiler::getPathFor($route, $params, $flatten_regex);
     }
 
     /**

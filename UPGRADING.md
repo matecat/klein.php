@@ -67,10 +67,11 @@ next call rebuild every key. A `Route` subclass must change the name only throug
 A key given by `RouteCollection::set()`, `replace()`, `merge()` with string keys or a hard
 `merge()` now lasts only until the next `routes()` or `prepareNamed()` call, which keys every
 route by its name, or by its object hash when unnamed. Before, such a key could survive that
-call. Name the route with `setName()` and look it up by that name. `merge()` and `replace()` now
-convert a callable into a `Route`, as `set()` does, and throw a `TypeError` for any other value.
-A `RouteCollection` subclass that overrides `set()` or `replace()` is no longer called by
-`addRoute()` or `prepareNamed()`.
+call. Name the route with `setName()` and look it up by that name. `getPathFor()` now finds a
+route by its name only and throws `OutOfBoundsException` for the object hash of an unnamed route.
+`merge()` and `replace()` now convert a callable into a `Route`, as `set()` does, and throw a
+`TypeError` for any other value. A `RouteCollection` subclass that overrides `set()` or
+`replace()` is no longer called by `addRoute()` or `prepareNamed()`.
 
 `respond()` no longer adds the route to the route collection; `Klein::routes()` adds the routes
 registered since its last call. Read the routes through `routes()`, as before. Code that kept the
