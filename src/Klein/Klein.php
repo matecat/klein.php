@@ -104,6 +104,16 @@ class Klein
     private RouteCollection $routes;
 
     /**
+     * The routes respond() registered since the last routes() call
+     *
+     * dispatch() never reads the route collection, so respond() keeps the routes here and
+     * routes() adds them to the collection.
+     *
+     * @var list<Route>
+     */
+    private array $pendingRoutes = [];
+
+    /**
      * The Route factory object responsible for creating Route instances
      *
      * @type AbstractRouteFactory
@@ -214,8 +224,10 @@ class Klein
     /**
      * Returns the route's collection object, with every named route keyed by its name
      *
-     * The name keys are built here, not in dispatch(): dispatch never reads them.
-     * The build runs again after a route is added or named, so register the routes first.
+     * The routes registered with respond() join the collection here, and the name keys are
+     * built here, not in dispatch(): dispatch never reads them.
+     * A later call keys only the routes registered since, unless the keys went stale:
+     * see RouteCollection::prepareNamed().
      *
      * @return RouteCollection
      * @throws DuplicateRouteNameException When two different routes have the same name
@@ -223,6 +235,11 @@ class Klein
      */
     public function routes(): RouteCollection
     {
+        if ($this->pendingRoutes !== []) {
+            $this->routes->merge($this->pendingRoutes);
+            $this->pendingRoutes = [];
+        }
+
         return $this->routes->prepareNamed();
     }
 
@@ -305,7 +322,7 @@ class Klein
         }
 
         $route = $this->routeFactory->build($callback, $path ?? '*', $method);
-        $this->routes->add($route);
+        $this->pendingRoutes[] = $route;
 
         $this->routeIndex->addRoute($route);
 

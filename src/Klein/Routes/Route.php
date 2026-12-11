@@ -102,12 +102,22 @@ class Route
     protected ?string $name = null;
 
     /**
-     * How many times setName() ran, on any route
+     * How many times setName() ran on a route whose name a RouteCollection indexed
      *
      * RouteCollection::prepareNamed() compares it with the count of its last build, so a route
-     * named or renamed after that build is keyed again.
+     * named or renamed after that build is keyed again. A route not yet in a collection, such as
+     * one Klein::respond() returns, is keyed with its current name when it joins one.
      */
     private static int $nameChanges = 0;
+
+    /**
+     * Whether a RouteCollection holds this route in its name keys (by its name, or by its object hash
+     * when unnamed), so setName() must mark the name keys stale
+     *
+     * The flag stays set when the route leaves the collection, and a clone copies it: a later
+     * setName() then only makes the next prepareNamed() build the keys again.
+     */
+    private bool $isNameIndexed = false;
 
     /**
      * The regular expression pattern used for matching
@@ -264,18 +274,31 @@ class Route
     public function setName(?string $name = null): static
     {
         $this->name = $name;
-        self::$nameChanges++;
+        if ($this->isNameIndexed) {
+            self::$nameChanges++;
+        }
         return $this;
     }
 
     /**
-     * How many times setName() ran, on any route
+     * How many times setName() ran on a route whose name a RouteCollection indexed
      *
      * @return int
      */
     public static function nameChanges(): int
     {
         return self::$nameChanges;
+    }
+
+    /**
+     * Mark the route as held in the name keys of a RouteCollection, so a later setName() marks them stale
+     *
+     * @internal Called by RouteCollection when it keys the route by its name, or by its object hash when unnamed
+     * @return void
+     */
+    public function markNameIndexed(): void
+    {
+        $this->isNameIndexed = true;
     }
 
     /**

@@ -59,8 +59,28 @@ as before. Code that kept the collection given to the constructor and read a nam
 dispatch must call `prepareNamed()` on it first. `routes()` and `getPathFor()` now declare
 `DuplicateRouteNameException`, so two routes with one name fail at the first name lookup, often
 inside a request. To fail at startup, call `$klein->routes()` once after registering the routes.
-Each `routes()` call after a route is added rebuilds the name keys, so register the routes with
-`respond()` rather than through `routes()->addRoute()` in a loop.
+A `routes()` call keys only the routes added since the last call, so `routes()` and `getPathFor()`
+may run between `respond()` calls at little cost. Renaming a route after a `routes()` call makes the
+next call rebuild every key. A `Route` subclass must change the name only through
+`parent::setName()`: a direct write to `$name` leaves the route under its old key.
+
+A key given by `RouteCollection::set()`, `replace()`, `merge()` with string keys or a hard
+`merge()` now lasts only until the next `routes()` or `prepareNamed()` call, which keys every
+route by its name, or by its object hash when unnamed. Before, such a key could survive that
+call. Name the route with `setName()` and look it up by that name. `merge()` and `replace()` now
+convert a callable into a `Route`, as `set()` does, and throw a `TypeError` for any other value.
+A `RouteCollection` subclass that overrides `set()` or `replace()` is no longer called by
+`addRoute()` or `prepareNamed()`.
+
+`respond()` no longer adds the route to the route collection; `Klein::routes()` adds the routes
+registered since its last call. Read the routes through `routes()`, as before. Code that kept the
+collection, given to the constructor or returned by an earlier `routes()` call, and read it
+directly must call `$klein->routes()` first. Code that adds routes to a kept collection reference
+and relies on their order in `routes()` must call `$klein->routes()->addRoute()` instead, so the
+`respond()` routes registered before are merged first. A `RouteCollection` subclass that overrides
+`add()` to see every route no longer sees the `respond()` routes: override `merge()` instead, or
+read the routes through `routes()`. An `addRoute()` override sees them only when `merge()` adds
+them one by one, which it does once the name keys are built.
 
 ### Deprecations
 

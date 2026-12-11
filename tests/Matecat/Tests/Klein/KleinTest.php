@@ -127,6 +127,106 @@ class KleinTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
         $this->assertSame($route, $this->klein_app->routes()->get($object_id));
     }
 
+    /**
+     * respond() leaves the route collection alone; routes() adds the registered routes to it.
+     *
+     * @throws DuplicateRouteNameException
+     * @throws InvalidArgumentException
+     */
+    public function testRespondFillsTheRouteCollectionOnlyThroughRoutes(): void
+    {
+        $routes = new RouteCollection();
+        $klein = new Klein(routes: $routes);
+        $route = $klein->respond('GET', '/users', $this->getTestCallable());
+
+        $this->assertSame([], $routes->all());
+        $this->assertSame([spl_object_hash($route) => $route], $klein->routes()->all());
+    }
+
+    /**
+     * A route registered after routes() was called is keyed like the others at the next call.
+     *
+     * @throws DuplicateRouteNameException
+     * @throws InvalidArgumentException
+     */
+    public function testRouteRegisteredAfterRoutesIsKeyedByItsHash(): void
+    {
+        $first = $this->klein_app->respond('GET', '/a', $this->getTestCallable());
+        $this->klein_app->routes();
+        $second = $this->klein_app->respond('GET', '/b', $this->getTestCallable());
+
+        $this->assertSame(
+            [spl_object_hash($first) => $first, spl_object_hash($second) => $second],
+            $this->klein_app->routes()->all()
+        );
+    }
+
+    /**
+     * Injected routes, routes added through routes() and respond() routes keep the order they came in.
+     *
+     * @throws DuplicateRouteNameException
+     * @throws InvalidArgumentException
+     */
+    public function testRoutesKeepsTheRegistrationOrder(): void
+    {
+        $injected = new Route($this->getTestCallable(), '/injected');
+        $routes = new RouteCollection();
+        $routes->addRoute($injected);
+        $klein = new Klein(routes: $routes);
+
+        $a = $klein->respond('GET', '/a', $this->getTestCallable());
+        $added = new Route($this->getTestCallable(), '/added');
+        $klein->routes()->addRoute($added);
+        $b = $klein->respond('GET', '/b', $this->getTestCallable());
+
+        $this->assertSame([$injected, $a, $added, $b], array_values($klein->routes()->all()));
+    }
+
+    /**
+     * Routes named as they are registered between routes() calls are keyed by name, and a later rename is keyed too.
+     *
+     * @throws DuplicateRouteNameException
+     * @throws InvalidArgumentException
+     * @throws RuntimeException
+     */
+    public function testRoutesNamedBetweenRoutesCallsAreKeyedByName(): void
+    {
+        $a = $this->klein_app->respond('GET', '/a/[i:id]', $this->getTestCallable())->setName('a');
+        $this->klein_app->routes();
+        $b = $this->klein_app->respond('GET', '/b/[i:id]', $this->getTestCallable())->setName('b');
+
+        $this->assertSame(['a' => $a, 'b' => $b], $this->klein_app->routes()->all());
+
+        $a->setName('renamed');
+
+        $this->assertSame(['renamed' => $a, 'b' => $b], $this->klein_app->routes()->all());
+        $this->assertSame('/a/7', $this->klein_app->getPathFor('renamed', ['id' => '7']));
+    }
+
+    /**
+     * A name registered again between routes() calls is reported by the next routes() call, and by
+     * every later one until the name is changed.
+     *
+     * @throws DuplicateRouteNameException
+     * @throws InvalidArgumentException
+     * @throws RuntimeException
+     */
+    public function testRoutesReportsANameRegisteredAgainBetweenRoutesCalls(): void
+    {
+        $this->klein_app->respond('GET', '/a', $this->getTestCallable())->setName('a');
+        $this->klein_app->routes();
+        $this->klein_app->respond('GET', '/other', $this->getTestCallable())->setName('a');
+
+        try {
+            $this->klein_app->routes();
+            $this->fail('The first routes() call after the duplicate did not throw');
+        } catch (DuplicateRouteNameException) {
+        }
+
+        $this->expectException(DuplicateRouteNameException::class);
+        $this->klein_app->getPathFor('a');
+    }
+
     public function testWith(): void
     {
         // Test data
