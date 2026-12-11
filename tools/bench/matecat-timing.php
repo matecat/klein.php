@@ -2,8 +2,9 @@
 
 /**
  * One MateCat request lifecycle: register the whole MateCat route table (from the fixture in
- * tests/fixtures/matecat/routes.json), then dispatch one URI. Splits the time between
- * registration and dispatch. Needs no external data.
+ * tests/fixtures/matecat/routes.json), then dispatch one request. Splits the time between
+ * registration and dispatch. The requests are GETs and POSTs, one POST with the
+ * X-HTTP-Method-Override header. Needs no external data.
  *
  *     php -d xdebug.mode=off tools/bench/matecat-timing.php
  */
@@ -17,18 +18,24 @@ use Klein\Request;
 use Matecat\Tests\Klein\Support\MateCatRouteTable;
 
 $routes = MateCatRouteTable::routes();
-$uris = [
-    '/api/v3/jobs/42/abc123/stats',
-    '/translate/proj/en-US-it-IT/123-1-abcdef',
-    '/api/v2/projects/7/pwd/urls',
-    '/api/app/jobs/42/abc/quality-report/segments',
-    '/nope/not/found',
+// Method, URI, and the server vars the request adds (the headers).
+$requests = [
+    ['GET', '/api/v3/jobs/42/abc123/stats', []],
+    ['GET', '/translate/proj/en-US-it-IT/123-1-abcdef', []],
+    ['GET', '/api/v2/projects/7/pwd/urls', []],
+    ['GET', '/api/app/jobs/42/abc/quality-report/segments', []],
+    ['GET', '/nope/not/found', []],
+    ['POST', '/api/v3/word-count/raw', []],
+    ['POST', '/api/app/jobs/42/abc/segments', []],
+    ['POST', '/api/v3/projects/7/pwd/cancel', []],
+    ['POST', '/api/v2/payable_rate/5', ['HTTP_X_HTTP_METHOD_OVERRIDE' => 'DELETE']],
 ];
 
 $register = [];
 $dispatch = [];
 for ($i = 0; $i < 200; $i++) {
-    foreach ($uris as $uri) {
+    foreach ($requests as [$method, $uri, $headers]) {
+        $label = $method . ' ' . $uri . ($headers === [] ? '' : ' (override)');
         $start = hrtime(true);
         $klein = new Klein();
         $klein->onHttpError(static function (): void {
@@ -44,17 +51,17 @@ for ($i = 0; $i < 200; $i++) {
             }
         }
         $registered = hrtime(true);
-        $request = Request::createFromGlobals();
-        $request->server()->set('REQUEST_URI', $uri);
-        $request->server()->set('REQUEST_METHOD', 'GET');
+        // As Request::createFromGlobals(), with this request's server vars.
+        $server = ['REQUEST_URI' => $uri, 'REQUEST_METHOD' => $method] + $headers + $_SERVER;
+        $request = new Request($_GET, $_POST, $_COOKIE, $server, $_FILES);
         $klein->dispatch($request, capture: Klein::DISPATCH_CAPTURE_AND_RETURN);
         $done = hrtime(true);
         $register[] = ($registered - $start) / 1e3;
-        $dispatch[$uri][] = ($done - $registered) / 1e3;
+        $dispatch[$label][] = ($done - $registered) / 1e3;
     }
 }
 
 printf("register %d routes: median %.0f us\n", count($routes), benchMedian($register));
-foreach ($dispatch as $uri => $times) {
-    printf("  dispatch %-46s median %.0f us\n", $uri, benchMedian($times));
+foreach ($dispatch as $label => $times) {
+    printf("  dispatch %-62s median %.0f us\n", $label, benchMedian($times));
 }
