@@ -43,6 +43,12 @@ $klein->respond('GET', '/users/[:name]', function ($request, $response, $service
 Do not use `skipRemaining()` for this. It stops only the routes registered after the current one,
 and the route that calls it is not counted as a match, so a lone match answers 404.
 
+`Request` builds its headers on the first `headers()` call. The protected `Request::$headers` is
+now `?HeaderDataCollection` and stays `null` until then. A subclass that reads `$this->headers`
+must call `$this->headers()` instead, and the constructor no longer sets it. The headers still
+come from the server vars given to the constructor. A clone made before the first `headers()`
+call builds its own headers; before, it shared them with the original.
+
 ### Deprecations
 
 - `Klein\Tree\RadixRouteIndex` is deprecated and kept for one release. To get the old behavior

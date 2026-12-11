@@ -32,6 +32,7 @@ class HeaderDataCollection extends DataCollection
         // 1) possibly strip "HTTP_"
         // 2) replace underscores with hyphens
         // 3) title-case words
+        // Request::overrideHeader() relies on this mapping: keep the two in step.
         foreach ($headers as $key => $value) {
             unset($headers[$key]);
 

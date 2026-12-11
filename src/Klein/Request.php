@@ -72,11 +72,18 @@ class Request
     protected ServerDataCollection $server;
 
     /**
-     * HTTP request headers
+     * HTTP request headers; null until headers() builds them
      *
-     * @type HeaderDataCollection
+     * @type HeaderDataCollection|null
      */
-    protected HeaderDataCollection $headers;
+    protected ?HeaderDataCollection $headers = null;
+
+    /**
+     * The server vars given to the constructor, the source of the headers until headers() builds them
+     *
+     * @var array<string, string>
+     */
+    private array $headerSource;
 
     /**
      * Uploaded temporary files
@@ -129,7 +136,8 @@ class Request
         $this->params_post = new DataCollection($params_post);
         $this->cookies = new DataCollection($cookies);
         $this->server = new ServerDataCollection($server);
-        $this->headers = new HeaderDataCollection($server);
+        // Building the headers walks every server var: most requests never read them.
+        $this->headerSource = $server;
         $this->files = new DataCollection($files);
         $this->body = $body;
 
@@ -235,6 +243,12 @@ class Request
      */
     public function headers(): HeaderDataCollection
     {
+        if (null === $this->headers) {
+            $this->headers = new HeaderDataCollection($this->headerSource);
+            // Frees the copy left behind when server() was changed.
+            $this->headerSource = [];
+        }
+
         return $this->headers;
     }
 
@@ -415,7 +429,9 @@ class Request
     {
         // HeaderDataCollection normalizes server keys (HTTP_USER_AGENT => "User-Agent").
         // "USER_AGENT" is kept as a fallback for callers that set the header by that key.
-        return (string)($this->headers->get('User-Agent') ?? $this->headers->get('USER_AGENT') ?? '');
+        $headers = $this->headers();
+
+        return (string)($headers->get('User-Agent') ?? $headers->get('USER_AGENT') ?? '');
     }
 
     /**
@@ -465,7 +481,7 @@ class Request
             // Sources, in order: the X-HTTP-Method-Override header (or the legacy X_HTTP_METHOD_OVERRIDE
             // server key), then a POST or GET "_method" param. Cookies and named params are not read.
             // Only a known HTTP method is accepted, otherwise the request stays a POST.
-            $override = $this->headers->get('X-Http-Method-Override')
+            $override = $this->overrideHeader()
                 ?? $this->server->get('X_HTTP_METHOD_OVERRIDE')
                 ?? $this->params_post->get('_method')
                 ?? $this->params_get->get('_method');
@@ -481,6 +497,23 @@ class Request
         }
 
         return $method;
+    }
+
+    /**
+     * Reads the X-HTTP-Method-Override header without building the headers
+     *
+     * HeaderDataCollection maps only the server key "http_x_http_method_override", in any case, to this
+     * header, and keeps the last of the keys that differ only in case: so does array_change_key_case().
+     *
+     * @return mixed The header value, or null when the request has none
+     */
+    private function overrideHeader(): mixed
+    {
+        if (null !== $this->headers) {
+            return $this->headers->get('X-Http-Method-Override');
+        }
+
+        return array_change_key_case($this->headerSource)['http_x_http_method_override'] ?? null;
     }
 
     /**

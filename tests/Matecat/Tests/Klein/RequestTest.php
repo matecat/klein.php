@@ -15,6 +15,7 @@ use Klein\Request;
 use Matecat\Tests\Klein;
 use Matecat\Tests\Klein\Mocks\MockRequestFactory;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * RequestTest
@@ -205,6 +206,35 @@ class RequestTest extends Klein\AbstractKleinTestCase
         $this->assertSame($user_agent, $request->userAgent());
     }
 
+    public function testHeadersAreBuiltOnTheFirstAccess(): void
+    {
+        $request = new class([], [], [], ['HTTP_ACCEPT' => 'text/html', 'REQUEST_METHOD' => 'GET']) extends Request {
+            public function headersBuilt(): bool
+            {
+                return $this->headers !== null;
+            }
+        };
+
+        // Dispatch reads the method: a GET never needs the override header.
+        $this->assertSame('GET', $request->httpMethod());
+        $this->assertFalse($request->headersBuilt());
+        $this->assertSame('', $request->userAgent());
+        $this->assertTrue($request->headersBuilt());
+        $this->assertSame($request->headers(), $request->headers());
+        $this->assertSame('text/html', $request->headers()->get('Accept'));
+    }
+
+    public function testHeadersComeFromTheServerVarsGivenToTheConstructor(): void
+    {
+        $request = new Request([], [], [], ['HTTP_X_FOO' => 'early']);
+
+        // A server var set or changed after the constructor does not reach the headers.
+        $request->server()->set('HTTP_X_BAR', 'late');
+        $request->server()->set('HTTP_X_FOO', 'changed');
+
+        $this->assertSame(['X-Foo' => 'early'], $request->headers()->all());
+    }
+
     public function testUri(): void
     {
         // Test data
@@ -279,6 +309,63 @@ class RequestTest extends Klein\AbstractKleinTestCase
         $this->assertSame($weird_override_method, $request->httpMethod());
         $this->assertTrue($request->httpMethod($weird_override_method));
         $this->assertTrue($request->httpMethod(strtolower($weird_override_method)));
+    }
+
+    public function testTheOverrideHeaderOfAPostDoesNotBuildTheHeaders(): void
+    {
+        $request = new class([], [], [], [
+            'REQUEST_METHOD' => 'POST',
+            'HTTP_X_HTTP_METHOD_OVERRIDE' => 'PUT',
+            'HTTP_ACCEPT' => 'text/html',
+        ]) extends Request {
+            public function headersBuilt(): bool
+            {
+                return $this->headers !== null;
+            }
+        };
+
+        $this->assertSame('PUT', $request->httpMethod());
+        $this->assertFalse($request->headersBuilt());
+    }
+
+    public function testTheOverrideHeaderSetOnTheHeadersWins(): void
+    {
+        $request = new Request([], [], [], ['REQUEST_METHOD' => 'POST', 'HTTP_X_HTTP_METHOD_OVERRIDE' => 'PUT']);
+        $request->headers()->set('X-Http-Method-Override', 'DELETE');
+
+        $this->assertSame('DELETE', $request->httpMethod());
+    }
+
+    /**
+     * @param array<string, string> $server
+     */
+    #[DataProvider('overrideHeaderKeys')]
+    public function testTheOverrideHeaderIsReadAsTheHeadersReadIt(array $server, string $expected): void
+    {
+        $server['REQUEST_METHOD'] = 'POST';
+
+        $this->assertSame($expected, (new Request([], [], [], $server))->httpMethod());
+
+        // The same answer once the headers are built: the two reads must stay in step.
+        $built = new Request([], [], [], $server);
+        $built->headers();
+        $this->assertSame($expected, $built->httpMethod());
+    }
+
+    /**
+     * @return array<string, array{array<string, string>, string}>
+     */
+    public static function overrideHeaderKeys(): array
+    {
+        return [
+            'none' => [[], 'POST'],
+            'upper case' => [['HTTP_X_HTTP_METHOD_OVERRIDE' => 'put'], 'PUT'],
+            'lower case' => [['http_x_http_method_override' => 'PATCH'], 'PATCH'],
+            'mixed case, the last one wins' => [['HTTP_X_HTTP_METHOD_OVERRIDE' => 'PUT', 'Http_X_Http_Method_Override' => 'DELETE'], 'DELETE'],
+            'unknown method' => [['HTTP_X_HTTP_METHOD_OVERRIDE' => 'BREW'], 'POST'],
+            'dashes are not a header' => [['HTTP-X-HTTP-METHOD-OVERRIDE' => 'PUT'], 'POST'],
+            'lookalike key is ignored' => [['HTTP_X_HTTP_METHOD_OVERRIDE_X' => 'PUT'], 'POST'],
+        ];
     }
 
     /**

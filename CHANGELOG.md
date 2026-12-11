@@ -85,6 +85,8 @@
   - To keep the old behavior in a custom regex, write `\n?$` or `\Z` instead of `$`, or add `(?m)`.
   - `Route::getCompiledRegex()` and `RouteRegexCompiler::compileRouteRegexp()` return the regex with the `D` modifier after the closing delimiter. Code that cuts or extends that string must allow for it.
 
+- **`Request` builds its headers on the first `headers()` call.** The constructor no longer walks every server var: `Request::createFromGlobals()` costs about 0.3 µs instead of about 4.6 µs with 53 server vars, and a request that never reads a header never builds them: the method override of a POST reads only the `X-HTTP-Method-Override` server var. The headers still come from the server vars given to the constructor: a var set later with `server()->set()` is not a header. The protected `Request::$headers` is now `?HeaderDataCollection` and stays `null` until `headers()` runs: a subclass must call `headers()` instead of reading the property. A clone made before the first `headers()` call builds its own headers; before, it shared them with the original.
+
 ### Deprecations
 
 - `Klein\Tree\RadixRouteIndex` is deprecated. It is no longer the default index, and it is kept for one release: `new Klein(radixRouteIndex: new RadixRouteIndex())`. It runs only the routes of the deepest bucket with a path match, so a guard registered with a shorter literal prefix (`/admin/[*:rest]`) does not run when a deeper route (`/admin/users`) matches. An app that relies on such guards must not switch back, or must move the guard into a check that runs for every request.
