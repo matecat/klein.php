@@ -1,8 +1,8 @@
 > [!IMPORTANT]
-> **This repository has moved to [matecat/velo](https://github.com/matecat/velo).**
-> Version 4.0 and later are published as [`matecat/velo`](https://packagist.org/packages/matecat/velo)
+> **This repository has moved to [matecat/velo](https://github.com/matecat/jagua).**
+> Version 4.0 and later are published as [`matecat/velo`](https://packagist.org/packages/matecat/jagua)
 > (namespace `Matecat\Velo\`). This repository is archived and read-only; `matecat/klein` 3.x stays
-> installable from Packagist. See the [upgrade guide](https://github.com/matecat/velo/blob/master/UPGRADING.md).
+> installable from Packagist. See the [upgrade guide](https://github.com/matecat/jagua/blob/master/UPGRADING.md).
 
 
 # Klein.php
