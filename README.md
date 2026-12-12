@@ -1,3 +1,10 @@
+> [!IMPORTANT]
+> **This repository has moved to [matecat/velo](https://github.com/matecat/velo).**
+> Version 4.0 and later are published as [`matecat/velo`](https://packagist.org/packages/matecat/velo)
+> (namespace `Matecat\Velo\`). This repository is archived and read-only; `matecat/klein` 3.x stays
+> installable from Packagist. See the [upgrade guide](https://github.com/matecat/velo/blob/master/UPGRADING.md).
+
+
 # Klein.php
 
 [![Tests](https://github.com/matecat/klein.php/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/matecat/klein.php/actions/workflows/tests.yml)
